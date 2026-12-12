@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wt_settings">システム設定</string>
+    <string name="wt_reminder">Wi-Fi リマインダー</string>
+    <string name="wt_timer">Wi-Fi タイマー</string>
+    <string name="wt_enable">Wi-Fi をオン</string>
+    <string name="wt_disable">Wi-Fi をオフ</string>
+    <string name="wt_confirm">タップしてシステム設定で Wi-Fi を切り替えます。</string>
+    <string name="wt_on">Wi-Fi はオンです</string>
+    <string name="wt_off">Wi-Fi はオフです</string>
+    <string name="wt_switching">Wi-Fi を切り替え中</string>
+    <string name="wt_unavailable">設定を開けません</string>
+    <string name="wt_offline">ネットワーク未接続</string>
+    <string name="wt_vpn">VPN に接続中</string>
+    <string name="wt_wifi">インターネットに接続済み</string>
+    <string name="wt_limited">インターネット接続は未確認です</string>
+    <string name="wt_mobile">モバイルデータ通信中</string>
+    <string name="wt_other">他のネットワークに接続中</string>
+    <string name="wt_help_notice">通知をタップしてシステム設定で Wi-Fi を切り替えてください。省電力モードでは通知が遅れることがあります。</string>
+    <string name="wt_help_direct">時間になると Wi-Fi を一度だけ切り替えます。省電力モードでは切り替えが遅れることがあります。</string>
+    <string name="wt_delay">タイマー</string>
+    <string name="wt_minutes">%1$d 分</string>
+    <string name="wt_minimum">1 分</string>
+    <string name="wt_maximum">2 時間</string>
+    <string name="wt_set_notice">通知を設定</string>
+    <string name="wt_start">タイマーを開始</string>
+    <string name="wt_notified">通知しました。「システム設定」からも Wi-Fi を切り替えられます。</string>
+    <string name="wt_requested">システムに切り替えを要求しました。</string>
+    <string name="wt_blocked">通知がオフです。システム設定で通知を許可してから、もう一度設定してください。</string>
+    <string name="wt_missed">再起動中に時間が過ぎました。もう一度設定してください。</string>
+    <string name="wt_failed">システムが要求を処理できませんでした。もう一度設定してください。</string>
+    <string name="wt_when_on">%1$s 頃に Wi-Fi をオン</string>
+    <string name="wt_when_off">%1$s 頃に Wi-Fi をオフ</string>
+    <string name="wt_remind_on">%1$s 頃に Wi-Fi をオンにする通知</string>
+    <string name="wt_remind_off">%1$s 頃に Wi-Fi をオフにする通知</string>
+    <string name="wt_cancel">タイマーを取り消す</string>
+</resources>

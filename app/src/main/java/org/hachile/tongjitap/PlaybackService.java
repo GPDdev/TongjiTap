@@ -66,8 +66,14 @@ public final class PlaybackService extends MediaSessionService {
             @Override public void onRepeatModeChanged(int mode) { store.playback.edit().putInt("repeat", mode).apply(); }
             @Override public void onShuffleModeEnabledChanged(boolean enabled) { store.playback.edit().putBoolean("shuffle", enabled).apply(); }
         });
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).putExtra("tab", 1), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        session = new MediaSession.Builder(this, player).setSessionActivity(open).setCallback(new MediaSession.Callback() {
+        MediaSession.Builder builder = new MediaSession.Builder(this, player);
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null && launch.getComponent() != null) {
+            Intent playerPage = new Intent().setComponent(launch.getComponent()).putExtra("tab", Tabs.STRIDE);
+            builder.setSessionActivity(PendingIntent.getActivity(this, 0, playerPage,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        session = builder.setCallback(new MediaSession.Callback() {
             @Override public MediaSession.ConnectionResult onConnect(MediaSession s, MediaSession.ControllerInfo controller) {
                 if (getPackageName().equals(controller.getPackageName()) || controller.isTrusted()) return MediaSession.Callback.super.onConnect(s, controller);
                 return MediaSession.ConnectionResult.reject();

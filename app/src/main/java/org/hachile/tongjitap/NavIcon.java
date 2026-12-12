@@ -16,13 +16,24 @@ final class NavIcon extends View {
         super.onDraw(c); c.save(); c.scale(getWidth() / 24f, getHeight() / 24f);
         pen.setColor(selected ? Ui.BLUE : Ui.MUTED); pen.setStrokeWidth(1.8f); pen.setStrokeCap(Paint.Cap.ROUND); pen.setStrokeJoin(Paint.Join.ROUND); pen.setStyle(Paint.Style.STROKE);
         if (kind == 0) {
-            c.drawArc(4, 4, 20, 20, 0, 280, false, pen); path.reset(); path.moveTo(11, 1); path.lineTo(15, 4); path.lineTo(11, 7); c.drawPath(path, pen);
+            c.drawArc(3, 2, 17, 16, 45, 275, false, pen);
+            path.reset();
+            path.moveTo(10, 9); path.lineTo(21, 13); path.lineTo(16, 15);
+            path.lineTo(14, 21); path.close();
+            if (selected) pen.setStyle(Paint.Style.FILL);
+            c.drawPath(path, pen);
         } else if (kind == 1) {
-            c.drawLine(5, 9, 5, 15, pen); c.drawLine(10, 4, 10, 20, pen); c.drawLine(15, 7, 15, 17, pen); c.drawLine(20, 10, 20, 14, pen);
+            pen.setStrokeWidth(3.4f);
+            c.drawLine(5, 14, 5, 19, pen); c.drawLine(12, 9, 12, 19, pen); c.drawLine(19, 4, 19, 19, pen);
         } else if (kind == 2) {
-            c.drawCircle(6, 6, 3, pen); c.drawCircle(18, 18, 3, pen); path.reset(); path.moveTo(9, 6); path.cubicTo(24, 6, 0, 18, 15, 18); c.drawPath(path, pen);
+            c.drawArc(-3, 5, 27, 35, 227, 86, false, pen);
+            c.drawArc(2, 10, 22, 30, 227, 86, false, pen);
+            c.drawArc(7, 15, 17, 25, 227, 86, false, pen);
+            pen.setStyle(Paint.Style.FILL);
+            c.drawCircle(12, 20, 1.6f, pen);
         } else {
-            for (int y = 4; y <= 14; y += 10) for (int x = 4; x <= 14; x += 10) c.drawRoundRect(x, y, x + 6, y + 6, 2, 2, pen);
+            if (selected) pen.setStyle(Paint.Style.FILL);
+            for (int y = 3; y <= 14; y += 11) for (int x = 3; x <= 14; x += 11) c.drawRoundRect(x, y, x + 7, y + 7, 2, 2, pen);
         }
         c.restore();
     }

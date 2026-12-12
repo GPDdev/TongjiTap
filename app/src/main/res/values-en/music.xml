@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_details">Playback details</string>
+    <string name="playback_locked">Music keeps playing when the screen locks. Unlock it to use speed gestures.</string>
+    <string name="expanded">Expanded</string>
+    <string name="collapsed">Collapsed</string>
+    <string name="speed_down">Decrease speed by 0.05×</string>
+    <string name="speed_up">Increase speed by 0.05×</string>
+    <string name="add_to_library">Add music</string>
+    <string name="track_sources">Local audio or a NetEase playlist</string>
+    <string name="audition_beat">Play a sample beat</string>
+    <string name="hold_vertical">Hold and swipe vertically</string>
+    <string name="hold_horizontal">Hold and swipe horizontally</string>
+    <string name="audio_retry_or_bind">Tap to link a local file, or press Play to try again.</string>
+    <string name="playlist_availability">Import a public playlist. Some songs may only offer a preview. For NCM tracks, link a playable local file.</string>
+    <string name="playlist_usage">Streaming uses data. Long-press a track to link a local file.</string>
+    <plurals name="track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+</resources>

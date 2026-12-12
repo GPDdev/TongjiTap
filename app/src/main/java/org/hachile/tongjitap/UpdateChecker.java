@@ -36,19 +36,46 @@ final class UpdateChecker {
     void reset() { generation++; running = false; checked = false; }
     void close() { closed = true; generation++; io.shutdownNow(); main.removeCallbacksAndMessages(null); }
     static String available(String body) throws org.json.JSONException {
+        String tag = published(body);
+        return ReleaseVersion.newer(tag, BuildConfig.VERSION_NAME) ? tag : null;
+    }
+    static String published(String body) throws org.json.JSONException {
         JSONObject release = new JSONObject(body);
         if (release.optBoolean("draft", true) || release.optBoolean("prerelease", true)) return null;
         String tag = release.optString("tag_name", "");
-        if (!ReleaseVersion.newer(tag, BuildConfig.VERSION_NAME)) return null;
+        if (!tag.startsWith("v") || !ReleaseVersion.isVersionNumber(tag.substring(1))) return null;
         org.json.JSONArray assets = release.optJSONArray("assets");
         if (assets == null) return null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.getJSONObject(i);
             if ("tongjitap.apk".equals(asset.optString("name")) && "uploaded".equals(asset.optString("state"))
-                && asset.optLong("size", 0) > 0) return tag;
+                && asset.optLong("size", 0) > 0
+                && ("https://github.com/GPDdev/TongjiTap/releases/download/" + tag + "/tongjitap.apk")
+                    .equals(asset.optString("browser_download_url"))) return tag;
         }
         return null;
     }
+    void manual(Consumer<String> result) {
+        reset();
+        int token = generation;
+        running = true;
+        io.execute(() -> {
+            String release;
+            try {
+                release = published(fetch());
+            } catch (Exception ignored) {
+                release = null;
+            }
+            String value = release;
+            main.post(() -> {
+                if (closed || token != generation) return;
+                running = false;
+                checked = true;
+                result.accept(value);
+            });
+        });
+    }
+
     private static String fetch() throws java.io.IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/GPDdev/TongjiTap/releases/latest").openConnection();
         connection.setConnectTimeout(6000); connection.setReadTimeout(6000);

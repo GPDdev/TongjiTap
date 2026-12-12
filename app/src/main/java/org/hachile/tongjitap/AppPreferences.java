@@ -9,6 +9,14 @@ final class AppPreferences {
     private final SharedPreferences prefs;
     AppPreferences(Context context) { prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE); }
     String language() { return prefs.getString("language", "zh"); }
+    static String languageName(String value) {
+        switch (value) {
+            case "en": return "English";
+            case "ja": return "日本語";
+            case "de": return "Deutsch";
+            default: return "简体中文";
+        }
+    }
     String theme() { return prefs.getString("theme", "light"); }
     void language(String value) { prefs.edit().putString("language", value).apply(); }
     void theme(String value) { prefs.edit().putString("theme", value).apply(); }

@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- The launcher masks the central 72/108 area. Match the full-canvas brand icon. -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.6666667" android:scaleY="0.6666667">
-        <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M76,55 C76,68 66,78 53,78 C40,78 30,68 30,55 C30,42 40,32 53,32 L60,32 M51,23 L60,32 L51,41" />
-        <path android:fillColor="#BAE6FD" android:pathData="M83,32 A7,7 0,1 1,69,32 A7,7 0,1 1,83,32" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="1254" android:viewportHeight="1254">
+
+    <group android:scaleX="0.71" android:scaleY="0.71" android:pivotX="627" android:pivotY="627">
+        <path android:strokeWidth="29" android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M422,435 H950 A194,194 0,0 1,950 823 H895 M480,400 L422,435 L480,470 M830,823 H303 A194,194 0,0 1,303 435 H359 M771,788 L830,823 L771,858
+                M220,581 Q218,536 379,559 M302,551 L300,714 M421,541 Q470,525 512,545 M485,543 C540,741 379,749 397,651 M527,581 Q525,536 686,559 M609,551 L607,714
+                M692,683 Q766,637 798,531 Q816,636 880,717 M721,626 Q816,669 875,659 M900,561 C960,487 1054,555 1027,611 Q1003,647 945,630 M932,540 Q941,633 930,710" />
     </group>
 </vector>

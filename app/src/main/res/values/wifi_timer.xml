@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+    <string name="wt_settings">系统设置</string>
+    <string name="wt_reminder">Wi-Fi 定时提醒</string>
+    <string name="wt_timer">Wi-Fi 定时开关</string>
+    <string name="wt_enable">开启 Wi-Fi</string>
+    <string name="wt_disable">关闭 Wi-Fi</string>
+    <string name="wt_confirm">点按通知，在系统面板中切换 Wi-Fi。</string>
+    <string name="wt_on">Wi-Fi 已开启</string>
+    <string name="wt_off">Wi-Fi 已关闭</string>
+    <string name="wt_switching">正在切换 Wi-Fi</string>
+    <string name="wt_unavailable">系统设置暂不可用</string>
+    <string name="wt_offline">当前未联网</string>
+    <string name="wt_vpn">当前使用 VPN</string>
+    <string name="wt_wifi">已连接互联网</string>
+    <string name="wt_limited">尚未确认互联网连接</string>
+    <string name="wt_mobile">当前使用移动数据</string>
+    <string name="wt_other">当前使用其他网络</string>
+    <string name="wt_help_notice">到时点开通知，在系统面板中切换 Wi-Fi。系统省电时，提醒可能延后。</string>
+    <string name="wt_help_direct">倒计时结束后自动切换一次 Wi-Fi。系统省电时，切换可能延后。</string>
+    <string name="wt_delay">倒计时</string>
+    <string name="wt_minutes">%1$d 分钟</string>
+    <string name="wt_minimum">1 分钟</string>
+    <string name="wt_maximum">2 小时</string>
+    <string name="wt_set_notice">设置提醒</string>
+    <string name="wt_start">开始计时</string>
+    <string name="wt_notified">已发出提醒，点「系统设置」也可以切换 Wi-Fi。</string>
+    <string name="wt_requested">已向系统发送切换请求。</string>
+    <string name="wt_blocked">通知已关闭。请在系统设置中允许通知，再设置提醒。</string>
+    <string name="wt_missed">重启时计时已结束，请重新设置。</string>
+    <string name="wt_failed">系统没有执行这次请求，请重新设置。</string>
+    <string name="wt_when_on">预计 %1$s 开启 Wi-Fi</string>
+    <string name="wt_when_off">预计 %1$s 关闭 Wi-Fi</string>
+    <string name="wt_remind_on">预计 %1$s 提醒开启 Wi-Fi</string>
+    <string name="wt_remind_off">预计 %1$s 提醒关闭 Wi-Fi</string>
+    <string name="wt_cancel">取消计时</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_details">再生の詳細</string>
+    <string name="playback_locked">画面をロックしても再生は続きます。スワイプで速度を調整するにはロックを解除してください。</string>
+    <string name="expanded">展開中</string>
+    <string name="collapsed">折りたたみ</string>
+    <string name="speed_down">再生速度を0.05倍下げる</string>
+    <string name="speed_up">再生速度を0.05倍上げる</string>
+    <string name="add_to_library">音楽を追加</string>
+    <string name="track_sources">端末の音源やNetEaseのプレイリスト</string>
+    <string name="audition_beat">サンプルのリズムを聴く</string>
+    <string name="hold_vertical">長押しして上下にスワイプ</string>
+    <string name="hold_horizontal">長押しして左右にスワイプ</string>
+    <string name="audio_retry_or_bind">タップして端末の音源を指定するか、再生ボタンでやり直してください。</string>
+    <string name="playlist_availability">公開プレイリストに対応しています。一部の曲は試聴のみです。NCM の曲には、再生可能な音声ファイルを指定してください。</string>
+    <string name="playlist_usage">ストリーミングにはデータ通信を使います。曲を長押しすると端末の音源を指定できます。</string>
+    <plurals name="track_count">
+        <item quantity="other">%d 曲</item>
+    </plurals>
+</resources>

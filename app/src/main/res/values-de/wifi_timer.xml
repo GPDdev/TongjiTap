@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wt_settings">Einstellungen</string>
+    <string name="wt_reminder">WLAN-Erinnerung</string>
+    <string name="wt_timer">WLAN-Timer</string>
+    <string name="wt_enable">WLAN an</string>
+    <string name="wt_disable">WLAN aus</string>
+    <string name="wt_confirm">Tippe hier, um WLAN in den Systemeinstellungen umzuschalten.</string>
+    <string name="wt_on">WLAN ist an</string>
+    <string name="wt_off">WLAN ist aus</string>
+    <string name="wt_switching">WLAN wird umgeschaltet…</string>
+    <string name="wt_unavailable">Systemeinstellungen nicht verfügbar</string>
+    <string name="wt_offline">Keine Netzwerkverbindung</string>
+    <string name="wt_vpn">Verbindung über VPN</string>
+    <string name="wt_wifi">Mit dem Internet verbunden</string>
+    <string name="wt_limited">Internetzugang nicht bestätigt</string>
+    <string name="wt_mobile">Mobile Daten aktiv</string>
+    <string name="wt_other">Anderes Netzwerk aktiv</string>
+    <string name="wt_help_notice">Tippe auf die Benachrichtigung, um WLAN in den Systemeinstellungen umzuschalten. Der Energiesparmodus kann die Erinnerung verzögern.</string>
+    <string name="wt_help_direct">Nach Ablauf des Timers wird das WLAN einmal umgeschaltet. Der Energiesparmodus kann das Umschalten verzögern.</string>
+    <string name="wt_delay">Countdown</string>
+    <string name="wt_minutes">%1$d Min.</string>
+    <string name="wt_minimum">1 Min.</string>
+    <string name="wt_maximum">2 Std.</string>
+    <string name="wt_set_notice">Erinnerung erstellen</string>
+    <string name="wt_start">Timer starten</string>
+    <string name="wt_notified">Erinnerung gesendet. Du kannst WLAN auch unter „Einstellungen“ umschalten.</string>
+    <string name="wt_requested">Anfrage an Android gesendet.</string>
+    <string name="wt_blocked">Benachrichtigungen sind deaktiviert. Erlaube sie in den Einstellungen und erstelle dann die Erinnerung erneut.</string>
+    <string name="wt_missed">Der Timer ist während des Neustarts abgelaufen. Bitte starte einen neuen Timer.</string>
+    <string name="wt_failed">Android konnte die Anfrage nicht ausführen. Bitte versuche es erneut.</string>
+    <string name="wt_when_on">WLAN gegen %1$s einschalten</string>
+    <string name="wt_when_off">WLAN gegen %1$s ausschalten</string>
+    <string name="wt_remind_on">Erinnerung gegen %1$s zum Einschalten des WLANs</string>
+    <string name="wt_remind_off">Erinnerung gegen %1$s zum Ausschalten des WLANs</string>
+    <string name="wt_cancel">Timer abbrechen</string>
+</resources>

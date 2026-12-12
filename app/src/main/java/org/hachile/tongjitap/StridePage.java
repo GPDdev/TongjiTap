@@ -16,9 +16,11 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.BaseAdapter;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -56,8 +58,13 @@ final class StridePage extends android.view.ContextThemeWrapper {
     private GesturePad pad;
     private TextView title, artist, status, elapsed, duration, libraryCount;
     private SeekBar seek;
-    private MusicUi.Icon play;
-    private Button mode, lock;
+    private MusicUi.Icon play, previous, next, slower, faster;
+    private LinearLayout transport;
+    private Button mode, lock, sample;
+    private boolean detailsOpen;
+    private BlueUi.Row detailsToggle;
+    private LinearLayout details;
+    private Runnable speedGestureListener;
     private boolean seeking, busy, locked, libraryReadFailed, pendingQueueSync;
     private String bindingId;
 
@@ -75,7 +82,9 @@ final class StridePage extends android.view.ContextThemeWrapper {
     StridePage(Activity host, Bundle state) {
         super(host, R.style.AppTheme); this.host = host;
         store = new LibraryStore(this); config = store.settings();
-        if (state != null) { bindingId = state.getString("bindingId"); locked = state.getBoolean("locked"); }
+        if (state != null) {
+            bindingId = state.getString("bindingId"); locked = state.getBoolean("locked"); detailsOpen = state.getBoolean("playbackDetails");
+        }
         try { tracks = store.load(); } catch (Exception e) { libraryReadFailed = true; toast(L.t("曲库读取失败，已停止写入以保留原数据")); }
         buildUi(); applyScreenFlag();
         if (Intent.ACTION_SEND.equals(getIntent().getAction())) {
@@ -85,67 +94,195 @@ final class StridePage extends android.view.ContextThemeWrapper {
     }
 
     private void buildUi() {
-        LinearLayout root = MusicUi.column(this); root.setBackgroundColor(MusicUi.BG);
-        int gutter = MusicUi.dp(this, 24); root.setPadding(gutter, 0, gutter, MusicUi.dp(this, 8));
+        LinearLayout page = MusicUi.column(this);
+        int gutter = Ui.dp(this, 20);
+        page.setPadding(gutter, gutter, gutter, gutter);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(MusicUi.BG);
+        scroll.addView(page);
+        setContentView(scroll);
 
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this); scroll.setFillViewport(true); scroll.addView(root); setContentView(scroll);
         LinearLayout header = MusicUi.row(this);
-        TextView brand = MusicUi.text(this, L.t("随步"), 24, MusicUi.TEXT); brand.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
-        TextView wordmark = MusicUi.text(this, "Stride", 10, MusicUi.MUTED); wordmark.setLetterSpacing(.14f);
-        if (!L.language.equals("zh")) header.addView(wordmark, MusicUi.size(this, 80, -1));
+        header.addView(Ui.title(this, BlueUi.tabLabel(Tabs.STRIDE)), new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(new MusicUi.Icon(this, "settings", L.t("调速设置"), false, this::settings), MusicUi.size(this, 48, 48));
-        root.addView(header, MusicUi.size(this, -1, 64));
-        LinearLayout topline = MusicUi.row(this);
-        TextView badge = MusicUi.text(this, L.t("●  跟上自己的节奏"), 12, MusicUi.ACCENT);
-        topline.addView(badge, new LinearLayout.LayoutParams(0, -1, 1));
-        libraryCount = MusicUi.text(this, L.t("0 首"), 12, MusicUi.MUTED); topline.addView(libraryCount);
-        root.addView(topline, MusicUi.size(this, -1, 32));
-        pad = new GesturePad(this, config, this::setSpeed);
-        pad.setSpeed(config.clamp(store.playback.getFloat("speed", 1f))); pad.setLocked(locked);
-        root.addView(pad, new LinearLayout.LayoutParams(-1, MusicUi.dp(this, 280)));
-        View line = new View(this); line.setBackgroundColor(MusicUi.LINE);
-        LinearLayout.LayoutParams lineParams = MusicUi.size(this, -1, 1); lineParams.topMargin = MusicUi.dp(this, 16); root.addView(line, lineParams);
-        LinearLayout song = MusicUi.column(this); song.setGravity(Gravity.CENTER_VERTICAL);
-        title = MusicUi.metadata(this, L.t("为这次跑步选首歌"), 21, MusicUi.TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); title.setMaxLines(1); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        artist = MusicUi.metadata(this, L.t("导入本地音频，或粘贴网易云歌单"), 13, MusicUi.MUTED); artist.setMaxLines(1); artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        song.addView(title); song.addView(artist); song.setOnClickListener(v -> showLibrary()); root.addView(song, MusicUi.size(this, -1, 76));
-        status = MusicUi.text(this, L.t("首次使用，先添加你的音乐"), 12, MusicUi.MUTED); status.setMaxLines(2);
-        status.setOnClickListener(v -> { Track t = currentTrack(); if (t != null) trackActions(t); else showLibrary(); });
-        root.addView(status, MusicUi.size(this, -1, 52));
-        seek = new SeekBar(this); seek.setMax(1000); seek.setPadding(0, 0, 0, 0); seek.setContentDescription(L.t("歌曲播放进度"));
+        page.addView(header);
+
+        boolean compact = getResources().getConfiguration().screenHeightDp < 680;
+        Ui.gap(page, compact ? 8 : 14);
+        page.addView(speedPanel(compact));
+        Ui.gap(page, compact ? 12 : 16);
+        page.addView(playerPanel(compact));
+        Ui.gap(page, compact ? 12 : 16);
+        page.addView(libraryPanel());
+        render();
+    }
+
+    private FrameLayout speedPanel(boolean compact) {
+        FrameLayout panel = new FrameLayout(this);
+        panel.setBackground(Ui.background(this, Ui.TONAL, 20));
+        pad = new GesturePad(this, config, value -> {
+            setSpeed(value);
+            if (speedGestureListener != null) speedGestureListener.run();
+        });
+        pad.setSpeed(config.clamp(store.playback.getFloat("speed", 1f)));
+        pad.setLocked(locked);
+        pad.setSideControls(true);
+        float fontScale = getResources().getConfiguration().fontScale;
+        int height = Math.max(compact ? 180 : 206, Math.round(102 + 78 * fontScale));
+        panel.addView(pad, new FrameLayout.LayoutParams(-1, Ui.dp(this, height)));
+
+        slower = new MusicUi.Icon(this, "minus", getString(R.string.speed_down), false, () -> pad.step(-.05f));
+        faster = new MusicUi.Icon(this, "plus", getString(R.string.speed_up), false, () -> pad.step(.05f));
+        addSpeedButton(panel, slower, Gravity.START, height);
+        addSpeedButton(panel, faster, Gravity.END, height);
+        return panel;
+    }
+
+    private void addSpeedButton(FrameLayout panel, MusicUi.Icon icon, int gravity, int height) {
+        int size = Ui.dp(this, 48);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size, Gravity.TOP | gravity);
+        params.topMargin = Math.round(Ui.dp(this, height) * GesturePad.VALUE_CENTER) - size / 2;
+        params.leftMargin = params.rightMargin = Ui.dp(this, 12);
+        panel.addView(icon, params);
+    }
+
+    private LinearLayout playerPanel(boolean compact) {
+        LinearLayout panel = BlueUi.group(this);
+        LinearLayout nowPlaying = MusicUi.row(this);
+        int inset = Ui.dp(this, 16);
+        nowPlaying.setPadding(inset, inset, inset, Ui.dp(this, 10));
+        nowPlaying.setBackground(BlueUi.ripple(this, android.graphics.Color.TRANSPARENT, 12));
+        nowPlaying.setFocusable(true);
+        nowPlaying.setOnClickListener(v -> showLibrary());
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(Ui.background(this, Ui.TONAL, 14));
+        int glyph = Ui.dp(this, 26);
+        tile.addView(new BlueUi.Mark(this, BlueUi.Mark.Kind.NOTE, Ui.BLUE),
+                new FrameLayout.LayoutParams(glyph, glyph, Gravity.CENTER));
+        nowPlaying.addView(tile, MusicUi.size(this, 48, 48));
+        LinearLayout song = MusicUi.column(this);
+        song.setGravity(Gravity.CENTER_VERTICAL);
+        song.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        title = MusicUi.metadata(this, "", Ui.SUBTITLE_SP, MusicUi.TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        artist = MusicUi.metadata(this, "", Ui.BODY_SP, MusicUi.MUTED);
+        artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        song.addView(title);
+        song.addView(artist);
+        nowPlaying.addView(song, new LinearLayout.LayoutParams(0, -2, 1));
+        nowPlaying.addView(new BlueUi.Mark(this, BlueUi.Mark.Kind.NEXT, Ui.MUTED), MusicUi.size(this, 16, 20));
+        panel.addView(nowPlaying);
+
+        transport = MusicUi.column(this);
+        transport.setPadding(inset, 0, inset, Ui.dp(this, 12));
+        transport.addView(progressRow());
+        LinearLayout controls = MusicUi.row(this);
+        controls.setGravity(Gravity.CENTER);
+        previous = new MusicUi.Icon(this, "prev", L.t("上一首"), false, () -> skip(false));
+        next = new MusicUi.Icon(this, "next", L.t("下一首"), false, () -> skip(true));
+        play = new MusicUi.Icon(this, "play", L.t("播放"), true, this::togglePlay);
+        controls.addView(previous, MusicUi.size(this, 52, 52));
+        LinearLayout.LayoutParams playParams = MusicUi.size(this, 62, 62);
+        playParams.leftMargin = playParams.rightMargin = Ui.dp(this, 24);
+        controls.addView(play, playParams);
+        controls.addView(next, MusicUi.size(this, 52, 52));
+        transport.addView(controls, MusicUi.size(this, -1, compact ? 68 : 80));
+        panel.addView(transport);
+
+        sample = MusicUi.button(this, getString(R.string.audition_beat), this::playSample);
+        LinearLayout.LayoutParams sampleParams = new LinearLayout.LayoutParams(-1, -2);
+        sampleParams.setMargins(inset, Ui.dp(this, 4), inset, inset);
+        panel.addView(sample, sampleParams);
+        return panel;
+    }
+
+    private LinearLayout progressRow() {
+        LinearLayout times = MusicUi.row(this);
+        elapsed = MusicUi.text(this, "0:00", Ui.BODY_SP, MusicUi.MUTED);
+        duration = MusicUi.text(this, "–:––", Ui.BODY_SP, MusicUi.MUTED);
+        seek = new SeekBar(this);
+        seek.setMax(1000);
+        seek.setEnabled(false);
+        seek.setContentDescription(L.t("歌曲播放进度"));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser && controller != null && controller.getDuration() > 0) elapsed.setText(time(controller.getDuration() * progress / 1000));
+                if (fromUser && controller != null && controller.getDuration() > 0) {
+                    elapsed.setText(time(controller.getDuration() * progress / 1000));
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                if (controller != null && controller.getDuration() > 0) controller.seekTo(controller.getDuration() * bar.getProgress() / 1000);
+                if (controller != null && controller.getDuration() > 0) {
+                    controller.seekTo(controller.getDuration() * bar.getProgress() / 1000);
+                }
                 seeking = false;
             }
         });
-        root.addView(seek, MusicUi.size(this, -1, 32));
-        LinearLayout times = MusicUi.row(this); elapsed = MusicUi.text(this, "0:00", 11, MusicUi.MUTED); duration = MusicUi.text(this, "0:00", 11, MusicUi.MUTED);
-        duration.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        times.addView(elapsed, new LinearLayout.LayoutParams(0, -1, 1)); times.addView(duration); root.addView(times, MusicUi.size(this, -1, 28));
-        LinearLayout controls = MusicUi.row(this); controls.setGravity(Gravity.CENTER); controls.setPadding(0, MusicUi.dp(this, 8), 0, MusicUi.dp(this, 8));
-        controls.addView(new MusicUi.Icon(this, "prev", L.t("上一首"), false, () -> skip(false)), MusicUi.size(this, 56, 56));
-        play = new MusicUi.Icon(this, "play", L.t("播放"), true, this::togglePlay);
-        LinearLayout.LayoutParams playParams = MusicUi.size(this, 72, 64); playParams.setMargins(MusicUi.dp(this, 28), 0, MusicUi.dp(this, 28), 0);
-        controls.addView(play, playParams);
-        controls.addView(new MusicUi.Icon(this, "next", L.t("下一首"), false, () -> skip(true)), MusicUi.size(this, 56, 56));
-        root.addView(controls, MusicUi.size(this, -1, 88));
+        times.addView(elapsed);
+        times.addView(seek, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
+        times.addView(duration);
+        return times;
+    }
+
+    private LinearLayout libraryPanel() {
+        LinearLayout panel = BlueUi.group(this);
+        BlueUi.Row library = new BlueUi.Row(this, L.t("曲库"), L.t("0 首"), this::showLibrary, false, BlueUi.Mark.Kind.LIBRARY);
+        libraryCount = library.value;
+        panel.addView(library);
+        BlueUi.divider(panel);
+        detailsToggle = new BlueUi.Row(this, getString(R.string.playback_details), "", () -> {
+            detailsOpen = !detailsOpen;
+            render();
+            if (detailsOpen) details.post(() -> details.requestRectangleOnScreen(
+                    new android.graphics.Rect(0, 0, details.getWidth(), details.getHeight())));
+        });
+        panel.addView(detailsToggle);
+        int inset = Ui.dp(this, 16);
+        status = MusicUi.text(this, "", Ui.BODY_SP, MusicUi.MUTED);
+        status.setPadding(inset, 0, inset, Ui.dp(this, 8));
+        status.setOnClickListener(v -> {
+            Track track = currentTrack();
+            if (track != null) trackActions(track);
+            else showLibrary();
+        });
+        status.setMinimumHeight(Ui.dp(this, 48));
+        panel.addView(status);
+        details = Ui.column(this);
+        details.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), inset);
         LinearLayout bottom = MusicUi.row(this);
-        Button library = MusicUi.button(this, L.t("曲库"), this::showLibrary);
         mode = MusicUi.button(this, L.t("列表循环"), this::cycleMode);
         lock = MusicUi.button(this, locked ? L.t("解锁手势") : L.t("锁定手势"), () -> {
-            locked = !locked; pad.setLocked(locked); lock.setText(locked ? L.t("解锁手势") : L.t("锁定手势"));
+            locked = !locked;
+            pad.setLocked(locked);
+            lock.setText(locked ? L.t("解锁手势") : L.t("锁定手势"));
+            updateSpeedButtons();
         });
-        for (Button b : new Button[]{library, mode, lock}) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, MusicUi.dp(this, 48), 1); p.setMargins(MusicUi.dp(this, 3), 0, MusicUi.dp(this, 3), 0); bottom.addView(b, p);
-        }
-        root.addView(bottom, MusicUi.size(this, -1, 56)); render();
+        bottom.addView(mode, Ui.actionParams(this));
+        bottom.addView(lock, Ui.actionParams(this));
+        details.addView(bottom);
+        panel.addView(details);
+        return panel;
     }
+
+    private void updateSpeedButtons() {
+        slower.setEnabled(!locked && pad.speed > config.min);
+        faster.setEnabled(!locked && pad.speed < config.max);
+    }
+
+    private void playSample() {
+        if (!connected() || !tracks.isEmpty() || busy || libraryReadFailed) return;
+        List<Track> selection = new ArrayList<>();
+        selection.add(new Track("tongjitap:sample", L.t("示例节拍"), "TongjiTap", Track.SAMPLE_URI, false));
+        commitLibrary(selection);
+        if (!tracks.isEmpty()) controller.play();
+    }
+
+    View speedControl() { return pad; }
+    boolean speedControlLocked() { return locked; }
+    void onUserSpeedChange(Runnable listener) { speedGestureListener = listener; }
 
     void onStart() {
         if (controllerFuture != null) return;
@@ -171,7 +308,9 @@ final class StridePage extends android.view.ContextThemeWrapper {
     }
 
     void onDestroy() { io.shutdownNow(); onStop(); }
-    void onSaveInstanceState(Bundle state) { state.putString("bindingId", bindingId); state.putBoolean("locked", locked);  }
+    void onSaveInstanceState(Bundle state) {
+        state.putString("bindingId", bindingId); state.putBoolean("locked", locked); state.putBoolean("playbackDetails", detailsOpen);
+    }
 
     void applyScreenFlag() {
         if (config.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -186,6 +325,7 @@ final class StridePage extends android.view.ContextThemeWrapper {
 
     private void setSpeed(float value) {
         value = config.clamp(value); pad.setSpeed(value); store.playback.edit().putFloat("speed", value).apply();
+        updateSpeedButtons();
         if (controller != null) controller.setPlaybackParameters(new PlaybackParameters(value, config.preservePitch ? 1f : value));
     }
 
@@ -198,20 +338,37 @@ final class StridePage extends android.view.ContextThemeWrapper {
 
     private void render() {
         if (pad == null) return;
-        libraryCount.setText(String.format(Locale.ROOT, "%d%s", tracks.size(), L.t(" 首")));
+        libraryCount.setText(getResources().getQuantityString(R.plurals.track_count, tracks.size(), tracks.size()));
+        detailsToggle.setExpanded(detailsOpen);
+        details.setVisibility(detailsOpen ? View.VISIBLE : View.GONE);
         Track track = currentTrack();
-        if (track != null) { title.setText(track.title); artist.setText(track.artist); }
-        else if (tracks.isEmpty()) { title.setText(L.t("为这次跑步选首歌")); artist.setText(L.t("导入本地音频，或粘贴网易云歌单")); }
-        boolean playing = controller != null && controller.getPlayWhenReady() && controller.getPlaybackState() != Player.STATE_ENDED;
+        boolean empty = tracks.isEmpty();
+        sample.setVisibility(empty && !libraryReadFailed ? View.VISIBLE : View.GONE);
+        sample.setEnabled(controller != null && !busy);
+        transport.setVisibility(empty ? View.GONE : View.VISIBLE);
+        previous.setEnabled(controller != null && tracks.size() > 1);
+        next.setEnabled(controller != null && tracks.size() > 1);
+        play.setEnabled(controller != null);
+        mode.setEnabled(controller != null && !empty);
+        if (track == null && !empty) track = tracks.get(0);
+        title.setText(track == null ? getString(R.string.add_to_library) : track.displayTitle());
+        artist.setMaxLines(empty ? 3 : 1);
+        artist.setText(track == null ? getString(R.string.track_sources)
+                : track.artist.isEmpty() ? L.t("本地音频") : track.artist);
+        boolean playing = controller != null && controller.getPlayWhenReady() && controller.getPlayerError() == null
+                && controller.getPlaybackState() != Player.STATE_ENDED;
         play.symbol(playing ? "pause" : "play", playing ? L.t("暂停") : L.t("播放"));
         if (controller != null) {
             pad.setSpeed(controller.getPlaybackParameters().speed);
             mode.setText(controller.getShuffleModeEnabled() ? L.t("随机播放") : controller.getRepeatMode() == Player.REPEAT_MODE_ONE ? L.t("单曲循环") : L.t("列表循环"));
         }
+        updateSpeedButtons();
         String message = track == null ? L.t("首次使用，先添加你的音乐") : track.isLocal() ? L.t("本地音频，可离线播放") : L.t("网易云在线音频，将使用网络流量");
         if (controller != null && controller.getPlaybackState() == Player.STATE_BUFFERING) message = L.t("正在缓冲…");
-        if (controller != null && controller.getPlayerError() != null) message = L.t("音频不可用，点此绑定本地文件；播放键可重试");
+        if (controller != null && controller.getPlayerError() != null) message = getString(R.string.audio_retry_or_bind);
         if (busy) message = L.t("正在导入，请稍候…");
+        boolean transientStatus = controller != null && (controller.getPlaybackState() == Player.STATE_BUFFERING || controller.getPlayerError() != null);
+        status.setVisibility(detailsOpen || transientStatus || busy ? View.VISIBLE : View.GONE);
         status.setText(message); renderProgress();
     }
 
@@ -222,7 +379,7 @@ final class StridePage extends android.view.ContextThemeWrapper {
         seek.setEnabled(available);
         int progress = available ? (int) Math.min(1000, position * 1000 / total) : 0;
         if (seek.getProgress() != progress) seek.setProgress(progress);
-        String currentTime = time(position), totalTime = time(available ? total : 0);
+        String currentTime = time(position), totalTime = available ? time(total) : "–:––";
         if (!elapsed.getText().toString().equals(currentTime)) elapsed.setText(currentTime);
         if (!duration.getText().toString().equals(totalTime)) duration.setText(totalTime);
     }
@@ -284,14 +441,26 @@ final class StridePage extends android.view.ContextThemeWrapper {
     private void showLibrary() {
         LinearLayout content = MusicUi.column(this); int margin = MusicUi.dp(this, 16); content.setPadding(margin, 0, margin, 0);
         LinearLayout actions = MusicUi.row(this);
-        AlertDialog dialog = new Ui.LocalDialog(this).setTitle(L.t("跑步曲库")).setView(content).setNegativeButton(L.t("关闭"), null).create();
+        AlertDialog dialog = Ui.dialog(this, L.t("曲库")).setView(content).setNegativeButton(L.t("关闭"), null).create();
         Button local = MusicUi.button(this, L.t("+ 本地音频"), () -> { dialog.dismiss(); pickAudio(null); });
         Button netease = MusicUi.button(this, L.t("+ 网易云歌单"), () -> { dialog.dismiss(); showNetease(""); });
-        actions.addView(local, new LinearLayout.LayoutParams(0, MusicUi.dp(this, 48), 1));
-        actions.addView(netease, new LinearLayout.LayoutParams(0, MusicUi.dp(this, 48), 1)); content.addView(actions);
+        local.setEnabled(!busy && !libraryReadFailed);
+        netease.setEnabled(!busy && !libraryReadFailed);
+        if (getResources().getConfiguration().screenWidthDp < 360 || getResources().getConfiguration().fontScale > 1.15f) {
+            actions.setOrientation(LinearLayout.VERTICAL);
+            actions.addView(local);
+            actions.addView(netease);
+        } else {
+            actions.addView(local, Ui.actionParams(this));
+            actions.addView(netease, Ui.actionParams(this));
+        }
+        content.addView(actions);
         TextView hint = MusicUi.text(this, tracks.isEmpty() ? L.t("添加音乐后就能开始，文件保留在原位置。") : L.t("点击播放，长按绑定本地文件或移除。"), 12, MusicUi.MUTED);
-        content.addView(hint, MusicUi.size(this, -1, 48));
+        hint.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        if (libraryReadFailed) hint.setText(L.t("曲库读取失败，已停止写入以保留原数据"));
+        content.addView(hint);
         List<Track> snapshot = new ArrayList<>(tracks);
+        Track selected = currentTrack();
         ListView list = new ListView(this); list.setDividerHeight(MusicUi.dp(this, 1));
         list.setAdapter(new BaseAdapter() {
             @Override public int getCount() { return snapshot.size(); }
@@ -300,9 +469,14 @@ final class StridePage extends android.view.ContextThemeWrapper {
             @Override public View getView(int index, View recycled, android.view.ViewGroup parent) {
                 Track t = snapshot.get(index); LinearLayout row = MusicUi.column(StridePage.this); row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(MusicUi.dp(StridePage.this, 8), MusicUi.dp(StridePage.this, 10), MusicUi.dp(StridePage.this, 8), MusicUi.dp(StridePage.this, 10));
-                TextView name = MusicUi.metadata(StridePage.this, String.format(Locale.CHINA, "%02d  %s", index + 1, t.title), 16, MusicUi.TEXT);
-                name.setMaxLines(2); row.addView(name);
-                row.addView(MusicUi.metadata(StridePage.this, t.artist + " / " + (t.isLocal() ? L.t("本地") : L.t("在线，部分曲目可能受限")), 12, MusicUi.MUTED));
+                boolean current = selected != null && t.id.equals(selected.id);
+                TextView name = MusicUi.metadata(StridePage.this, String.format(Locale.CHINA, "%02d  %s", index + 1, t.displayTitle()), Ui.BODY_SP, current ? Ui.BLUE : MusicUi.TEXT);
+                if (current) name.setTypeface(Typeface.DEFAULT_BOLD);
+                name.setMaxLines(2);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(name);
+                String credit = t.artist.isEmpty() ? "" : t.artist + " / ";
+                row.addView(MusicUi.metadata(StridePage.this, credit + (t.isLocal() ? L.t("本地") : L.t("在线，部分曲目可能受限")), Ui.BODY_SP, MusicUi.MUTED));
                 return row;
             }
         });
@@ -311,12 +485,15 @@ final class StridePage extends android.view.ContextThemeWrapper {
             controller.seekTo(index, 0); controller.prepare(); controller.play(); dialog.dismiss();
         });
         list.setOnItemLongClickListener((parent, view, index, id) -> { dialog.dismiss(); trackActions(snapshot.get(index)); return true; });
-        content.addView(list, MusicUi.size(this, -1, Math.min(380, Math.max(80, tracks.size() * 72))));
+        if (!tracks.isEmpty()) {
+            int maxHeight = Math.max(120, Math.min(380, getResources().getConfiguration().screenHeightDp / 2));
+            content.addView(list, MusicUi.size(this, -1, Math.min(maxHeight, tracks.size() * 92)));
+        }
         dialog.show();
     }
 
     private void trackActions(Track track) {
-        new Ui.LocalDialog(this).setTitle(track.title).setItems(new String[]{L.t("绑定 / 更换本地音频"), L.t("从曲库移除")}, (dialog, choice) -> {
+        Ui.dialog(this, track.displayTitle()).setItems(new String[]{L.t("绑定 / 更换本地音频"), L.t("从曲库移除")}, (dialog, choice) -> {
             if (choice == 0) pickAudio(track.id);
             else { List<Track> next = new ArrayList<>(tracks); next.removeIf(t -> t.id.equals(track.id)); commitLibrary(next); }
         }).setNegativeButton(L.t("取消"), null).show();
@@ -367,9 +544,11 @@ final class StridePage extends android.view.ContextThemeWrapper {
         EditText input = new EditText(this); input.setText(initial); input.setHint(L.t("粘贴歌单链接、分享文本或数字 ID"));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         LinearLayout form = MusicUi.column(this); int p = MusicUi.dp(this, 24); form.setPadding(p, 0, p, 0);
-        form.addView(MusicUi.text(this, L.t("公开歌单可导入；部分在线曲目可能受限或仅能试听。\n可绑定你已有的普通本地音频，不能直接播放 NCM。"), 13, MusicUi.MUTED), MusicUi.size(this, -1, 72));
+        form.addView(MusicUi.text(this, getString(R.string.playlist_availability), Ui.BODY_SP, MusicUi.MUTED));
         form.addView(input, MusicUi.size(this, -1, 96));
-        AlertDialog dialog = new Ui.LocalDialog(this).setTitle(L.t("导入网易云歌单")).setView(form).setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("导入"), null).create();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = Ui.dialog(this, L.t("导入网易云歌单")).setView(scroll).setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("导入"), null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) { input.setError(L.t("请输入歌单链接或 ID")); return; }
@@ -382,7 +561,7 @@ final class StridePage extends android.view.ContextThemeWrapper {
                         busy = false; commitLibrary(LibraryOps.merge(tracks, playlist.tracks));
                         String message = L.t("已导入《") + playlist.name + L.t("》的 ") + playlist.tracks.size() + L.t(" 首歌曲。");
                         if (playlist.total > playlist.tracks.size()) message += L.t("平台只返回了部分曲目（歌单共 ") + playlist.total + L.t(" 首）。");
-                        new Ui.LocalDialog(this).setTitle(L.t("歌单已导入")).setMessage(message + L.t("\n在线音频会使用流量，跑前请确认能播放；长按歌曲可绑定本地音频。"))
+                        Ui.dialog(this, L.t("歌单已导入")).setMessage(message + "\n" + getString(R.string.playlist_usage))
                                 .setPositiveButton(L.t("查看曲库"), (d, which) -> showLibrary()).show();
                     });
                 } catch (Exception e) {

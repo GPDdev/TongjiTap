@@ -15,6 +15,8 @@ import java.util.Locale;
 
 @android.annotation.SuppressLint("ViewConstructor") // Programmatic view requiring speed config and callback.
 final class GesturePad extends View {
+    static final float VALUE_CENTER = .382f;
+    private boolean sideControls;
     interface Listener { void onSpeed(float speed); }
     SpeedConfig config;
     float speed = 1f;
@@ -41,6 +43,10 @@ final class GesturePad extends View {
         describe();
     }
 
+    void setSideControls(boolean value) { sideControls = value; invalidate(); }
+    void step(float increment) {
+        if (!locked) update(config.clamp(speed + increment));
+    }
     void setSpeed(float value) { speed = value; describe(); invalidate(); }
     void setLocked(boolean value) { locked = value; tracking = false; describe(); invalidate(); }
     private void describe() {
@@ -73,7 +79,11 @@ final class GesturePad extends View {
                 if (!tracking) break;
                 float delta = config.vertical ? downY - e.getY() : e.getX() - downX;
                 float orthogonal = config.vertical ? e.getX() - downX : e.getY() - downY;
-                if (!dragging && Math.abs(orthogonal) > slop && Math.abs(orthogonal) > Math.abs(delta)) { tracking = false; break; }
+                if (!dragging && Math.abs(orthogonal) > slop && Math.abs(orthogonal) > Math.abs(delta)) {
+                    tracking = false;
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    break;
+                }
                 if (!dragging) {
                     if (config.holdToDrag && e.getEventTime() - downTime < 200) {
                         if (Math.hypot(e.getX() - downX, e.getY() - downY) > slop) tracking = false;
@@ -108,10 +118,16 @@ final class GesturePad extends View {
         if (!locked) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
         }
     }
 
     @Override public boolean performAccessibilityAction(int action, Bundle args) {
+        if (!locked && action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()
+                && args != null && args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+            update(config.clamp(args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)));
+            return true;
+        }
         if (!locked && (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
             update(config.clamp(speed + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? .01f : -.01f))); return true;
         }
@@ -120,30 +136,75 @@ final class GesturePad extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
-        paint.setTextAlign(Paint.Align.CENTER); paint.setTypeface(Typeface.DEFAULT);
-        paint.setColor(MusicUi.MUTED); paint.setTextSize(Ui.BODY_SP * getResources().getDisplayMetrics().scaledDensity);
-        canvas.drawText(locked ? L.t("手势已锁定") : dragging ? L.t("跟着你的步调") : L.t("播放倍速"), w / 2, h * .14f, paint);
-        paint.setColor(locked ? MusicUi.MUTED : MusicUi.ACCENT); paint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        paint.setTextSize(Math.min(w * .29f, h * .36f));
-        canvas.drawText(String.format(Locale.US, "%.2f", speed), w / 2, h * .49f, paint);
-        paint.setTypeface(Typeface.DEFAULT); paint.setTextSize(Ui.BODY_SP * getResources().getDisplayMetrics().scaledDensity); paint.setColor(MusicUi.MUTED);
-        canvas.drawText("×", w / 2, h * .59f, paint);
-        float left = 20 * d, right = w - left, y = h * .72f;
-        for (int i = 0; i <= 40; i++) {
-            float x = left + (right - left) * i / 40;
-            paint.setColor(i % 5 == 0 ? MusicUi.MUTED : MusicUi.LINE); paint.setStrokeWidth(d);
-            canvas.drawLine(x, y, x, y + (i % 5 == 0 ? 15 : 8) * d, paint);
+        float width = getWidth(), height = getHeight();
+        float density = getResources().getDisplayMetrics().density;
+        float sp = getResources().getDisplayMetrics().scaledDensity;
+        float inset = 22 * density;
+        int accent = locked ? MusicUi.MUTED : MusicUi.ACCENT;
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setColor(MusicUi.TEXT);
+        paint.setTextSize(Ui.SUBTITLE_SP * sp);
+        drawLabel(canvas, locked ? L.t("手势已锁定") : L.t("播放倍速"), height * .145f, width - inset * 2);
+
+        paint.setColor(accent);
+        paint.setTextSize(Math.min(62 * density, height * .32f));
+        float speedWidth = width - (sideControls ? 134 * density : inset * 2);
+        drawLabel(canvas, String.format(Locale.US, "%.2f×", speed), height * VALUE_CENTER, speedWidth);
+
+        float left = inset, right = width - inset, baseline = height * .665f;
+        float progress = Math.max(0f, Math.min(1f, (speed - config.min) / (config.max - config.min)));
+        boolean flipped = config.reverse && !config.vertical;
+        float thumb = left + (right - left) * (flipped ? 1f - progress : progress);
+        float start = flipped ? right : left;
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(getContext().getColor(R.color.wave));
+        paint.setStrokeWidth(3 * density);
+        canvas.drawLine(left, baseline, right, baseline, paint);
+        paint.setColor(accent);
+        canvas.drawLine(start, baseline, thumb, baseline, paint);
+        int divisions = width < 330 * density ? 30 : 40;
+        for (int i = 0; i <= divisions; i++) {
+            float x = left + (right - left) * i / divisions;
+            boolean major = i % 5 == 0;
+            boolean passed = flipped ? x >= thumb : x <= thumb;
+            paint.setColor(passed ? accent : MusicUi.MUTED);
+            paint.setAlpha(major ? 200 : 76);
+            paint.setStrokeWidth((major ? 1.6f : 1f) * density);
+            canvas.drawLine(x, baseline - (major ? 14 : 8) * density, x, baseline - 4 * density, paint);
         }
-        float x = left + (right - left) * (speed - config.min) / (config.max - config.min);
-        paint.setColor(MusicUi.ACCENT); paint.setStrokeWidth(3 * d);
-        canvas.drawLine(x, y - 5 * d, x, y + 20 * d, paint);
-        paint.setColor(MusicUi.MUTED); paint.setTextSize(Ui.BODY_SP * getResources().getDisplayMetrics().scaledDensity);
-        paint.setTextAlign(Paint.Align.LEFT); canvas.drawText(String.format(Locale.US, "%.2f×", config.min), left, y + 36 * d, paint);
-        paint.setTextAlign(Paint.Align.RIGHT); canvas.drawText(String.format(Locale.US, "%.2f×", config.max), right, y + 36 * d, paint);
-        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(Ui.BODY_SP * getResources().getDisplayMetrics().scaledDensity);
-        String hint = locked ? L.t("点击右下角解锁") : config.vertical ? L.t("上下滑动调速") : L.t("←  左右滑动调速  →");
-        if (!locked && config.holdToDrag) hint = L.t("按住片刻，再") + (config.vertical ? L.t("上下") : L.t("左右")) + L.t("滑动");
-        canvas.drawText(hint, w / 2, h * .96f, paint);
+        paint.setColor(Ui.SURFACE);
+        canvas.drawCircle(thumb, baseline, 9 * density, paint);
+        paint.setColor(accent);
+        canvas.drawCircle(thumb, baseline, 6.5f * density, paint);
+
+        paint.setTypeface(Typeface.DEFAULT);
+        paint.setColor(MusicUi.MUTED);
+        paint.setTextSize(Ui.BODY_SP * sp);
+        float limitsY = baseline + 9 * density - paint.ascent();
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(String.format(Locale.US, "%.2f×", flipped ? config.max : config.min), left, limitsY, paint);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(String.format(Locale.US, "%.2f×", flipped ? config.min : config.max), right, limitsY, paint);
+        if (locked) return;
+        String hint = config.vertical ? L.t("上下滑动调速") : L.t("←  左右滑动调速  →");
+        if (config.holdToDrag) hint = getContext().getString(config.vertical ? R.string.hold_vertical : R.string.hold_horizontal);
+        float limitWidth = paint.measureText("0.00×") + 6 * density;
+        float hintCenter = limitsY + (paint.ascent() + paint.descent()) / 2;
+        float space = right - left - 2 * limitWidth;
+        if (paint.measureText(hint) > space) {
+            hintCenter = height - 10 * density - (paint.descent() - paint.ascent()) / 2;
+            if (hintCenter + (paint.ascent() - paint.descent()) / 2 < limitsY + paint.descent()) return;
+            space = width - 24 * density;
+        }
+        paint.setTextAlign(Paint.Align.CENTER);
+        drawLabel(canvas, hint, hintCenter, space);
+    }
+
+    private void drawLabel(Canvas canvas, String text, float centerY, float maxWidth) {
+        float measured = paint.measureText(text);
+        if (measured > maxWidth && maxWidth > 0) paint.setTextSize(paint.getTextSize() * maxWidth / measured);
+        float baseline = centerY - (paint.ascent() + paint.descent()) / 2;
+        canvas.drawText(text, getWidth() / 2f, baseline, paint);
     }
 }

@@ -16,14 +16,16 @@ import android.widget.TextView;
 @android.annotation.SuppressLint("AppCompatCustomView") // Platform Activity and themes; Media3 adds AppCompat only transitively.
 final class Ui {
     static final int TITLE_SP = 30, SUBTITLE_SP = 20, BODY_SP = 16;
-    static int BLUE = 0xff2563eb, INK = 0xff152035, MUTED = 0xff536278, BG = 0xfff5f7fb, SURFACE = Color.WHITE, LINE = 0xffe3e8f1;
+    static int BLUE = 0xff2155d6, INK = 0xff152238, MUTED = 0xff526075, BG = 0xfff7f9fd,
+        SURFACE = Color.WHITE, LINE = 0xffdce3ef, TONAL = 0xffe4edfd, ON_BLUE = Color.WHITE;
     static boolean dark;
     static void apply(Context c) {
         dark = (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
             == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        INK = dark ? 0xffedf2ff : 0xff152035; MUTED = dark ? 0xffaab8cf : 0xff536278;
-        BG = dark ? 0xff0e1524 : 0xfff5f7fb; SURFACE = dark ? 0xff192338 : Color.WHITE;
-        LINE = dark ? 0xff2e3d54 : 0xffe3e8f1; BLUE = dark ? 0xff80aaff : 0xff2563eb;
+        INK = c.getColor(R.color.ink); MUTED = c.getColor(R.color.muted);
+        BG = c.getColor(R.color.app_background); SURFACE = c.getColor(R.color.surface);
+        LINE = c.getColor(R.color.divider); BLUE = c.getColor(R.color.accent);
+        TONAL = c.getColor(R.color.tonal); ON_BLUE = c.getColor(R.color.on_accent);
         MusicUi.apply();
     }
     static int dp(Context c, int n) { return Math.round(n * c.getResources().getDisplayMetrics().density); }
@@ -79,9 +81,9 @@ final class Ui {
         }; b.setText(text); b.setAllCaps(false); b.setTextSize(BODY_SP);
         b.setMinHeight(dp(c, 48)); b.setMinimumHeight(dp(c, 48)); b.setMinWidth(0); b.setMinimumWidth(0);
         int[][] states = {{-android.R.attr.state_enabled}, {}};
-        b.setTextColor(new ColorStateList(states, new int[]{dark ? 0xff8793a6 : 0xff6f7886, primary ? Color.WHITE : BLUE}));
+        b.setTextColor(new ColorStateList(states, new int[]{dark ? 0xff8793a6 : 0xff6f7886, primary ? ON_BLUE : BLUE}));
         GradientDrawable shape = background(c, BLUE, 12);
-        shape.setColor(new ColorStateList(states, new int[]{dark ? 0xff303b4d : 0xffe5e8ed, primary ? 0xff2563eb : dark ? 0xff233a5c : 0xffe8efff}));
+        shape.setColor(new ColorStateList(states, new int[]{dark ? 0xff303b4d : 0xffe5e8ed, primary ? BLUE : TONAL}));
         b.setBackgroundTintList(null);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x332563EB), shape, null));
         b.setStateListAnimator(null); b.setElevation(0);

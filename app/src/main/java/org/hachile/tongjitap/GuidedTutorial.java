@@ -23,7 +23,7 @@ final class GuidedTutorial {
     private final IntConsumer finished;
     private final Runnable copyGroup;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private int track = -1, step, cycles;
+    private int track = -1, step;
     private int duration = 50, delay = 500, repeats = 2;
     private SpeedConfig config = new SpeedConfig();
     private float speed = 1;
@@ -39,7 +39,7 @@ final class GuidedTutorial {
     GuidedTutorial(Activity host, Bundle state, IntConsumer finished, Runnable copyGroup) {
         this.host = host; this.finished = finished; this.copyGroup = copyGroup; root = Ui.column(host); root.setBackgroundColor(Ui.BG);
         if (state != null) {
-            track = state.getInt("guide.track", -1); step = state.getInt("guide.step", 0); cycles = state.getInt("guide.cycles", 0);
+            track = state.getInt("guide.track", -1); step = state.getInt("guide.step", 0);
             duration = state.getInt("guide.duration", 50); delay = state.getInt("guide.delay", 500); repeats = state.getInt("guide.repeats", 2);
             speed = state.getFloat("guide.speed", 1);
         }
@@ -47,7 +47,7 @@ final class GuidedTutorial {
         step = Math.max(0, Math.min(step, total())); render();
     }
     void save(Bundle state) {
-        state.putInt("guide.track", track); state.putInt("guide.step", step); state.putInt("guide.cycles", cycles);
+        state.putInt("guide.track", track); state.putInt("guide.step", step);
         state.putInt("guide.duration", duration); state.putInt("guide.delay", delay); state.putInt("guide.repeats", repeats); state.putFloat("guide.speed", speed);
     }
     void pause() {
@@ -55,8 +55,8 @@ final class GuidedTutorial {
         if (audioFocus != null) { host.getSystemService(AudioManager.class).abandonAudioFocusRequest(audioFocus); audioFocus = null; }
     }
     void close() { closed = true; handler.removeCallbacksAndMessages(null); if (dialog != null) dialog.dismiss(); pause(); if (player != null) { player.release(); player = null; } }
-    private int total() { return track == 1 ? 5 : 7; }
-    private String name() { return L.t(track == 0 ? "循济" : track == 1 ? "随步" : "跃点"); }
+    private int total() { return track == Tabs.RELAY ? 4 : 5; }
+    private String name() { return BlueUi.tabLabel(track); }
     private void next() { step++; render(); }
     private void render() {
         if (closed) return; handler.removeCallbacksAndMessages(null); root.removeAllViews(); root.setOrientation(LinearLayout.VERTICAL); target = null;
@@ -90,15 +90,26 @@ final class GuidedTutorial {
         ScrollView scroll = new ScrollView(host); LinearLayout choices = Ui.column(host); int p=Ui.dp(host,24); choices.setPadding(p,p,p,p); scroll.addView(choices); root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         choices.addView(Ui.title(host,"你想先学哪个功能？")); Ui.gap(choices,12);
         choices.addView(Ui.text(host,"选一个，跟着高亮提示亲手试一遍。其他教程随时可以在“更多”查看。",Ui.MUTED)); Ui.gap(choices,24);
-        String[] labels={"自动控制开始和暂停","跑步时切换音乐倍速","自动控制 Wi-Fi 开关"};
-        for(int i=0;i<3;i++){final int choice=i; choices.addView(Ui.button(host,labels[i],true,v->{track=choice;step=0;cycles=0;render();}));Ui.gap(choices,12);}
+        String[] labels = {"设置连点步骤", "滑动调整音乐倍速", "设置 Wi-Fi 定时任务"};
+        BlueUi.Mark.Kind[] icons = {BlueUi.Mark.Kind.TARGET, BlueUi.Mark.Kind.NOTE, BlueUi.Mark.Kind.WIFI};
+        for (int choice : Tabs.ORDER) {
+            if (choice == Tabs.MORE) continue;
+            LinearLayout card = BlueUi.group(host);
+            card.addView(new BlueUi.Row(host, L.t(labels[choice]), "", () -> {
+                track = choice;
+                step = 0;
+                render();
+            }, true, icons[choice]));
+            choices.addView(card);
+            Ui.gap(choices, 12);
+        }
         choices.addView(Ui.button(host,"稍后再学",false,v->leave()));
     }
     private void completion() {
         pause(); ScrollView scroll=new ScrollView(host); LinearLayout done=Ui.column(host);int p=Ui.dp(host,24);done.setPadding(p,p,p,p);scroll.addView(done);root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         done.addView(Ui.title(host,"练习完成")); Ui.gap(done,16);
         done.addView(Ui.heading(host,name()));
-        done.addView(Ui.text(host,"正式使用时，请换成自己的截图或音乐。可在“更多”的“新手教程”中查看其他栏目的教程。",Ui.INK));
+        done.addView(Ui.text(host,"其他工具的教程可以在“更多”中随时查看。",Ui.INK));
         done.addView(Ui.button(host,"QQ 交流群："+MainActivity.QQ_GROUP,true,v->copyGroup.run()));
         done.addView(Ui.button(host,"开始使用",true,v->finished.accept(track)));
         done.addView(Ui.button(host,"查看其他教程",false,v->{track=-1;step=0;render();}));
@@ -109,20 +120,24 @@ final class GuidedTutorial {
         Button button=Ui.button(host,label,true,v->click.run()); button.setEnabled(step==at); page.addView(button); if(step==at)target=button;return button;
     }
     private void loop() {
-        page.addView(Ui.heading(host,"点击步骤"));
-        if(step>0)page.addView(Ui.text(host,"1. 暂停跑步",Ui.INK));
-        if(step>1)page.addView(Ui.text(host,"2. 继续跑步",Ui.INK));
-        action("从截图添加步骤",0,()->pick(TutorialScreens.PAUSE,false,false));
-        action("再添加一个点击步骤",1,()->pick(TutorialScreens.RESUME,false,false));
-        action("编辑按住和等待时间",2,this::timing);
-        action("设置循环次数",3,this::loops);
-        action("打开悬浮控制面板",4,this::next);
-        if(step>=5){ LinearLayout panel=Ui.card(host); panel.addView(Ui.heading(host,"悬浮控制面板（练习）"));
-            Button run=Ui.button(host,"开始",true,v->next());run.setEnabled(step==5);panel.addView(run);
-            Button stop=Ui.button(host,"停止",true,v->next());stop.setEnabled(step==6);panel.addView(stop);page.addView(panel);target=step==5?run:stop;
-            if(step==6)panel.addView(Ui.text(host,"正在演练：暂停 → 等待 → 继续",Ui.BLUE));
+        action("选择应用", 0, () -> Ui.dialog(host, "目标应用")
+                .setItems(new String[]{L.t("示例计数器")}, (d, i) -> next()).show());
+        if (step > 0) page.addView(Ui.text(host, "示例计数器", Ui.INK));
+        action("添加步骤", 1, this::timing);
+        if (step > 1) page.addView(Ui.text(host, host.getString(R.string.tap_timing, duration, delay), Ui.MUTED));
+        action("循环次数", 2, this::loops);
+        if (step > 2) page.addView(Ui.text(host, "× " + repeats, Ui.BLUE));
+        action("打开悬浮控制面板", 3, this::next);
+        if (step == 4) {
+            action("开始", 4, () -> Ui.dialog(host, "示例计数器")
+                    .setMessage(L.t("模拟点击次数") + "  " + repeats)
+                    .setPositiveButton("完成", (d, i) -> next()).show());
         }
-        String[] tips={"点亮着的按钮打开示例截图，再点“暂停跑步”并保存。正式使用时导入自己的完整截图。","再选一次截图里的“继续跑步”，把两个位置按顺序加入步骤。","打开编辑窗口，设置按住时长和释放后等待时间，然后保存。","设置整组循环次数并保存。全部步骤执行一遍，算作一次循环。","步骤准备好了。点击打开控制面板；正式使用时需要先授权辅助功能。","点击面板的“开始”试一次。正式运行时，先回到目标页面并移开面板。","点击“停止”结束演练。误入设置页时，还可在“颜色触发”里配置检测颜色和返回动作。"};hint(tips[step]);
+        String[] tips = {"选择示例应用。实际运行时切出目标应用就会停止。",
+                "这里已选好示例坐标。设置每次按住和等待的时间。",
+                "选择整组步骤要重复多少次。", "打开控制面板。实际使用时需先开启无障碍服务。",
+                "在目标应用内点开始。练习只会显示预计点击次数。"};
+        hint(tips[step]);
     }
     private void timing() {
         LinearLayout form=Ui.column(host); EditText press=number(form,"按住时长（毫秒）",duration), wait=number(form,"等待时间（毫秒）",delay);
@@ -157,34 +172,13 @@ final class GuidedTutorial {
         } catch (RuntimeException e) { pause(); Toast.makeText(host,L.t("暂时无法试听，仍可练习调速"),Toast.LENGTH_LONG).show(); }
     }
     private void relay() {
-        action("确认网络准备",0,this::preparation);
-        action("框选地图区域",1,()->pick(TutorialScreens.MAP,true,false));
-        action("框选里程区域",2,()->pick(TutorialScreens.DISTANCE,true,false));
-        action("选择 Wi-Fi 开关",3,()->pick(TutorialScreens.WIFI,false,true));
-        action("打开跃点控制面板",4,this::next);
-        if(step>=5){action("开始",5,()->{cycles=0;next();});
-            ImageView scene = new ImageView(host); scene.setImageBitmap(TutorialScreens.make(false, cycles));
-            scene.setContentDescription(L.t("绿点与里程变化演示")); scene.setAdjustViewBounds(true);
-            page.addView(scene, new LinearLayout.LayoutParams(-1, Ui.dp(host, 200)));
-            TextView state=Ui.text(host,"演练不会改变手机的 Wi-Fi 或移动数据",Ui.INK);page.addView(state);
-            Button stop=action("停止",6,this::next);if(step==6){stop.setEnabled(cycles>=2);if(cycles<2){
-                Runnable tick=new Runnable(){@Override public void run(){if(closed||track!=2||step!=6)return;cycles++;scene.setImageBitmap(TutorialScreens.make(false, cycles));state.setText(L.t(cycles%2==1?"绿点移动，里程 +0.03 km：关闭 Wi-Fi（演练）":"绿点再次移动，里程 +0.03 km：打开 Wi-Fi（演练）"));if(cycles<2)handler.postDelayed(this,1300);else stop.setEnabled(true);}};handler.postDelayed(tick,1000);
-            }}}
-        String[] tips={"先了解网络准备。正式使用前，要开启 Wi-Fi 和移动数据，并为 TJ-WIFI 保存密码、开启自动连接。","框选示例地图：先点左上角并确认，再点右下角保存。地图要包含绿点可能出现的位置。","用同样的方法框选当前里程，只留下数字和单位，避开时间与其他距离。","在快捷设置示例中点选 Wi-Fi 开关，再保存。正式使用时需要用自己手机的快捷设置截图。","三个区域都已练习完成。打开跃点控制面板，了解如何运行。","点击开始，观察一次 Wi-Fi 关闭再打开的演练。真实检测需要 Android 11 或以上。","绿点明显移动且里程增加超过 0.02 km 才会触发。看完关、开两次演示后，点停止；正式停止后请自行确认 Wi-Fi 状态。"};hint(tips[step]);
-    }
-    private void preparation(){LinearLayout form=Ui.column(host);int p=Ui.dp(host,20);form.setPadding(p,p,p,p);form.addView(Ui.text(host,"这里只练习准备流程，不会改变手机网络。正式开始前请核对真实设置。",Ui.MUTED));CheckBox[] checks=new CheckBox[3];String[] labels={"开启 Wi-Fi","开启移动数据","TJ-WIFI 保存密码并自动连接"};for(int i=0;i<3;i++){checks[i]=new CheckBox(host);checks[i].setText(L.t(labels[i]));checks[i].setTextSize(Ui.BODY_SP);form.addView(checks[i]);}dialog=Ui.dialog(host,"网络准备").setView(form).setNegativeButton("取消",null).setPositiveButton("准备好了",(d,w)->next()).create();dialog.show();Button confirm=dialog.getButton(AlertDialog.BUTTON_POSITIVE);confirm.setEnabled(false);for(CheckBox check:checks)check.setOnCheckedChangeListener((b,c)->confirm.setEnabled(checks[0].isChecked()&&checks[1].isChecked()&&checks[2].isChecked()));}
-    private void pick(Rect expected,boolean region,boolean wifi) {
-        LinearLayout content=Ui.column(host);TextView tip=Ui.text(host,region?"先点区域左上角，再确认":"点选示例里对应的按钮，再保存",Ui.INK);content.addView(tip);
-        int[] point={-1,-1},anchor={-1,-1};
-        dialog=Ui.dialog(host,region?"框选练习":"截图选点练习").setView(content).setNegativeButton("取消",null).setPositiveButton(region?"确认左上角":"保存",null).create();AlertDialog current=dialog;
-        ScreenshotPickerView picker=new ScreenshotPickerView(host,TutorialScreens.make(wifi,0),(x,y,color)->{point[0]=x;point[1]=y;Button confirm=current.getButton(AlertDialog.BUTTON_POSITIVE);if(confirm!=null)confirm.setEnabled(true);});
-        content.addView(picker,new LinearLayout.LayoutParams(-1,0,1));current.setOnDismissListener(d->picker.release());current.show();current.getWindow().setLayout(-1,-1);
-        Button confirm=current.getButton(AlertDialog.BUTTON_POSITIVE);confirm.setEnabled(false);
-        confirm.setOnClickListener(v->{if(point[0]<0)return;
-            if(region&&anchor[0]<0){anchor[0]=point[0];anchor[1]=point[1];picker.regionAnchor(anchor[0],anchor[1]);point[0]=-1;confirm.setEnabled(false);confirm.setText(L.t("保存区域"));tip.setText("再点区域右下角，然后保存");return;}
-            boolean valid=region?anchor[0]<point[0]&&anchor[1]<point[1]&&Math.abs(anchor[0]-expected.left)<=28&&Math.abs(anchor[1]-expected.top)<=28&&Math.abs(point[0]-expected.right)<=28&&Math.abs(point[1]-expected.bottom)<=28:expected.contains(point[0],point[1]);
-            if(!valid){tip.setText(region?"范围不对，请重新选择左上角和右下角":"请点选提示中的按钮位置");if(region){anchor[0]=-1;picker.regionAnchor(-1,-1);confirm.setText(L.t("确认左上角"));}return;}
-            current.dismiss();next();
-        });
+        action("关闭 Wi-Fi", 0, this::next);
+        action("15 分钟", 1, this::next);
+        action("开始计时", 2, this::next);
+        if (step == 3) action("取消定时", 3, this::next);
+        String[] tips = {"选择到时要执行的动作，练习不会更改网络。",
+                "选择等待时间。", "开始一次定时。Android 10 及以上到时需点通知确认。",
+                "点此取消计时。取消后不会再收到提醒。"};
+        hint(tips[step]);
     }
 }

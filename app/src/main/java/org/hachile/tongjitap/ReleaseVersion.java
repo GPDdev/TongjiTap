@@ -12,6 +12,9 @@ final class ReleaseVersion {
         for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] > b[i];
         return false;
     }
+    static boolean isVersionNumber(String value) {
+        return value != null && !value.startsWith("v") && parse(value) != null && value.equals(value.trim());
+    }
     private static int[] parse(String value) {
         if (value == null) return null;
         Matcher m = VERSION.matcher(value.trim()); if (!m.matches()) return null;

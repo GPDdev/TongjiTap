@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_details">Wiedergabedetails</string>
+    <string name="playback_locked">Die Musik läuft bei gesperrtem Bildschirm weiter. Entsperre ihn, um das Tempo per Geste zu ändern.</string>
+    <string name="expanded">Ausgeklappt</string>
+    <string name="collapsed">Eingeklappt</string>
+    <string name="speed_down">Tempo um 0,05× verringern</string>
+    <string name="speed_up">Tempo um 0,05× erhöhen</string>
+    <string name="add_to_library">Musik hinzufügen</string>
+    <string name="track_sources">Lokale Musik oder NetEase-Playlist</string>
+    <string name="audition_beat">Beispielrhythmus abspielen</string>
+    <string name="hold_vertical">Halten und vertikal wischen</string>
+    <string name="hold_horizontal">Halten und seitlich wischen</string>
+    <string name="audio_retry_or_bind">Antippen, um eine lokale Datei zu verknüpfen, oder mit der Wiedergabetaste erneut versuchen.</string>
+    <string name="playlist_availability">Öffentliche Playlists werden unterstützt. Einige Titel sind nur als Hörprobe verfügbar. Für NCM-Titel kannst du eine abspielbare lokale Datei verknüpfen.</string>
+    <string name="playlist_usage">Streaming verbraucht Datenvolumen. Halte einen Titel gedrückt, um eine lokale Datei zu verknüpfen.</string>
+    <plurals name="track_count">
+        <item quantity="one">%d Titel</item>
+        <item quantity="other">%d Titel</item>
+    </plurals>
+</resources>

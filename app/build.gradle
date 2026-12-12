@@ -11,8 +11,8 @@ android {
         applicationId 'org.hachile.tongjitap'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '1.0.1'
+        versionCode 8
+        versionName '1.2.0'
         testInstrumentationRunner 'org.hachile.tongjitap.DeviceChecks'
     }
     buildFeatures { buildConfig true }
@@ -37,11 +37,9 @@ android {
     lint { abortOnError true; checkReleaseBuilds true }
 }
 dependencies {
-    // Keep the already-used compatible AndroidX Activity version for this patch release.
     //noinspection GradleDependency
     implementation 'androidx.activity:activity:1.6.0'
     implementation 'androidx.media3:media3-exoplayer:1.8.0'
     implementation 'androidx.media3:media3-session:1.8.0'
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'
 }

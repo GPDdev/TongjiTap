@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+    <string name="playback_details">播放详情</string>
+    <string name="playback_locked">锁屏后音乐会继续播放。解锁后可用手势调速。</string>
+    <string name="expanded">已展开</string>
+    <string name="collapsed">已收起</string>
+    <string name="speed_down">减速 0.05 倍</string>
+    <string name="speed_up">加速 0.05 倍</string>
+    <string name="add_to_library">添加音乐</string>
+    <string name="track_sources">本地音频或网易云歌单</string>
+    <string name="audition_beat">试听示例节拍</string>
+    <string name="hold_vertical">按住后上下滑动</string>
+    <string name="hold_horizontal">按住后左右滑动</string>
+    <string name="audio_retry_or_bind">点此绑定本地文件，或按播放键重试。</string>
+    <string name="playlist_availability">支持公开歌单。部分歌曲可能只能试听，NCM 文件需先替换为可播放的本地音频。</string>
+    <string name="playlist_usage">在线播放会消耗流量。长按歌曲可绑定本地音频。</string>
+    <plurals name="track_count">
+        <item quantity="other">%d 首</item>
+    </plurals>
+</resources>

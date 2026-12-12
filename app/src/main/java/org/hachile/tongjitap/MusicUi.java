@@ -1,13 +1,10 @@
 package org.hachile.tongjitap;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -18,11 +15,6 @@ final class MusicUi {
     static int BG, SURFACE, LINE, TEXT, MUTED, ACCENT;
     static void apply() { BG = Ui.BG; SURFACE = Ui.SURFACE; LINE = Ui.LINE; TEXT = Ui.INK; MUTED = Ui.MUTED; ACCENT = Ui.BLUE; }
     static int dp(Context c, float value) { return Math.round(c.getResources().getDisplayMetrics().density * value); }
-
-    static GradientDrawable shape(int color, int radius, Context c) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color); d.setCornerRadius(dp(c, radius)); return d;
-    }
 
     static TextView text(Context c, String label, int size, int color) {
         TextView v = Ui.text(c, label, color); v.setTextSize(size >= 24 ? Ui.TITLE_SP : size >= 20 ? Ui.SUBTITLE_SP : Ui.BODY_SP);
@@ -52,17 +44,41 @@ final class MusicUi {
         Icon(Context c, String symbol, String description, boolean primary, Runnable action) {
             super(c); this.symbol = symbol; this.primary = primary;
             setContentDescription(description); setFocusable(true); setClickable(true);
-            setBackground(new RippleDrawable(ColorStateList.valueOf(0x33c8f56b), shape(primary ? ACCENT : SURFACE, primary ? 32 : 16, c), null));
+            boolean step = symbol.equals("plus") || symbol.equals("minus");
+            int fill = primary ? ACCENT : step ? SURFACE : android.graphics.Color.TRANSPARENT;
+            setBackground(BlueUi.ripple(c, fill, 48));
+            setTooltipText(description);
             setOnClickListener(v -> action.run());
         }
-        void symbol(String value, String description) { symbol = value; setContentDescription(description); invalidate(); }
+        void symbol(String value, String description) {
+            if (value.equals(symbol) && description.contentEquals(getContentDescription())) return;
+            symbol = value;
+            setContentDescription(description);
+            setTooltipText(description);
+            invalidate();
+        }
+
+        @Override public void setEnabled(boolean enabled) {
+            if (isEnabled() == enabled) return;
+            super.setEnabled(enabled);
+            setAlpha(enabled ? 1f : .52f);
+            invalidate();
+        }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             canvas.save(); canvas.translate(getWidth() / 2f, getHeight() / 2f);
-            float unit = dp(getContext(), primary ? 1.1f : .85f); canvas.scale(unit, unit);
-            p.setColor(primary ? BG : TEXT); p.setStrokeWidth(2.2f); p.setStrokeCap(Paint.Cap.ROUND); p.setStyle(Paint.Style.STROKE);
+            float unit = getResources().getDisplayMetrics().density * (primary ? 1.1f : .85f);
+            canvas.scale(unit, unit);
+            p.setColor(!isEnabled() ? MUTED : primary ? Ui.ON_BLUE : TEXT);
+            p.setStrokeWidth(2.2f); p.setStrokeCap(Paint.Cap.ROUND); p.setStyle(Paint.Style.STROKE);
             path.reset();
             switch (symbol) {
+                case "minus": case "plus":
+                    p.setColor(isEnabled() ? ACCENT : MUTED);
+                    p.setStrokeWidth(2.8f);
+                    canvas.drawLine(-10, 0, 10, 0, p);
+                    if (symbol.equals("plus")) canvas.drawLine(0, -10, 0, 10, p);
+                    break;
                 case "play":
                     p.setStyle(Paint.Style.FILL); path.moveTo(-6, -11); path.lineTo(11, 0); path.lineTo(-6, 11); path.close(); canvas.drawPath(path, p); break;
                 case "pause":
@@ -71,7 +87,13 @@ final class MusicUi {
                     if (symbol.equals("prev")) canvas.scale(-1, 1);
                     p.setStyle(Paint.Style.FILL); path.moveTo(-8, -9); path.lineTo(5, 0); path.lineTo(-8, 9); path.close(); canvas.drawPath(path, p); canvas.drawRect(7, -9, 10, 9, p); break;
                 case "settings":
-                    for (int y = -8; y <= 8; y += 8) { canvas.drawLine(-11, y, 11, y, p); canvas.drawCircle(y == 0 ? 5 : -4, y, 3, p); } break;
+                    for (int y = -8; y <= 8; y += 8) {
+                        int knob = y == 0 ? 5 : -4;
+                        canvas.drawLine(-11, y, knob - 3, y, p);
+                        canvas.drawLine(knob + 3, y, 11, y, p);
+                        canvas.drawCircle(knob, y, 3, p);
+                    }
+                    break;
                 case "lock":
                     canvas.drawRoundRect(-8, -1, 8, 11, 3, 3, p); canvas.drawArc(-5, -12, 5, 6, 180, 180, false, p); break;
                 default:

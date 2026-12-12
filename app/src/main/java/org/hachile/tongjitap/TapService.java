@@ -22,16 +22,14 @@ public final class TapService extends AccessibilityService {
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private SequenceRunner runner;
     private ClickPlan activePlan;
-    private ColorMonitor colorMonitor;
-    private RelayMonitor relayMonitor;
-    private boolean selectionMode, relayMode;
-    private String foregroundPackage = "";
+    private boolean selectionMode;
+    private String targetPackage;
     private WindowManager windows;
     private Context themed;
     private Store store;
     private LinearLayout panel;
     private TextView panelStatus;
-    private Button startButton, stopButton, pickButton, colorPickButton, actionPickButton;
+    private Button startButton, stopButton, pickButton;
     private View picker, marker;
     private WindowManager.LayoutParams panelParams;
     private String status = L.t("待命，尚未开始");
@@ -54,7 +52,6 @@ public final class TapService extends AccessibilityService {
             public void cancel(Runnable task) { engineHandler.removeCallbacks(task); }
             public void clear() { engineHandler.removeCallbacksAndMessages(null); }
         }, this::dispatchClick, (state, cycle, step, message) -> {
-            if (state != SequenceRunner.State.COUNTDOWN && state != SequenceRunner.State.RUNNING) stopColorMonitor();
             status = message;
             if (activePlan != null && (state == SequenceRunner.State.COUNTDOWN || state == SequenceRunner.State.RUNNING))
                 status += L.t("\n第 ") + cycle + "/" + activePlan.loops + L.t(" 轮，第 ") + step + "/" + activePlan.steps.size() + L.t(" 步");
@@ -69,52 +66,55 @@ public final class TapService extends AccessibilityService {
         instance = new WeakReference<>(this); notifyState();
     }
 
-    boolean isRunning() { return loopRunning() || relayMonitor != null && relayMonitor.running(); }
-    private boolean loopRunning() { return runner != null && runner.isRunning(); }
-    boolean screenUnlocked() { return unlocked(); }
-    android.view.accessibility.AccessibilityNodeInfo foregroundRoot() {
-        // An accessibility overlay can be the active window after its Start button is pressed.
-        // The focused application/system window identifies the page beneath our non-focusable panel.
-        for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
-            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && window.isFocused())
-                return window.getRoot();
-        }
-        return getRootInActiveWindow();
-    }
-    boolean relayTargetVisible() {
-        android.view.accessibility.AccessibilityNodeInfo root = foregroundRoot();
-        if (root == null) return false;
+    boolean isRunning() { return runner != null && runner.isRunning(); }
+
+    // Android reports the non-focusable control overlay separately from the selected app.
+    // An unknown or obscured window must never receive a gesture.
+    private boolean targetVisible(ClickStep step) {
+        if (targetPackage == null || !targetPackage.equals(store.target())) return false;
         try {
-            String name = String.valueOf(root.getPackageName());
-            return "com.tencent.mm".equals(name) || BuildConfig.DEBUG && "org.hachile.tongjitap.fixture".equals(name);
-        } finally { root.recycle(); }
-    }
-    void hideRelayPanel(boolean hide) { if (panel != null) panel.setVisibility(hide ? View.INVISIBLE : View.VISIBLE); }
-    boolean relayPanelOverlaps(RelayConfig config) {
-        if (panel == null || panel.getVisibility() != View.VISIBLE) return false;
-        int[] location = new int[2]; panel.getLocationOnScreen(location);
-        Rect r = new Rect(location[0], location[1], location[0]+panel.getWidth(), location[1]+panel.getHeight());
-        return Rect.intersects(r,config.map) || Rect.intersects(r,config.distance);
+            for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+                if (window.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY)
+                    continue;
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                if (!window.isFocused()) {
+                    if (step != null && bounds.contains(step.x, step.y)) return false;
+                    continue;
+                }
+                if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+                        || (step != null && !bounds.contains(step.x, step.y))) return false;
+                android.view.accessibility.AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) return false;
+                try {
+                    return targetPackage.equals(String.valueOf(root.getPackageName()));
+                } finally {
+                    root.recycle();
+                }
+            }
+        } catch (SecurityException | IllegalStateException ignored) {
+            return false;
+        }
+        return false;
     }
     private void stopAll(String reason) {
         if (runner != null && runner.isRunning()) runner.stop(reason);
-        if (relayMonitor != null) { relayMonitor.stop(reason); relayMonitor = null; }
         status = reason; updatePanel(); notifyState();
     }
     String status() { return status; }
     private void notifyState() { if (stateObserver != null) stateObserver.run(); }
 
-    void showPanel() { showPanel(false, false); }
-    void showSelectionPanel() { showPanel(true, false); }
-    void showRelayPanel() { showPanel(false, true); }
-    private void showPanel(boolean selections, boolean relay) {
+    void showPanel(boolean selections) {
+        TapTarget target = TapTarget.resolve(this, store.target());
+        if (target == null) { toast(L.t("请先选择目标应用")); return; }
         if (alive() != this) { toast(L.t("辅助功能尚未连接，请返回应用重试")); return; }
         if (!store.accepted()) { toast(L.t("请先在应用中阅读并同意用途说明")); return; }
-        if (panel != null && (selectionMode != selections || relayMode != relay)) {
+        if (panel != null && (selectionMode != selections || !target.name.equals(targetPackage))) {
             if (isRunning()) { toast(L.t("请先停止运行，再切换功能")); return; }
             closePanel();
         }
-        selectionMode = selections; relayMode = relay;
+        selectionMode = selections;
+        targetPackage = target.name;
         if (panel != null) { panel.setVisibility(View.VISIBLE); return; }
         themed = new ContextThemeWrapper(AppPreferences.wrap(this), R.style.AppTheme); L.init(themed); Ui.apply(themed);
         panel = Ui.column(themed); int pad = Ui.dp(this, 10); panel.setPadding(pad, pad, pad, pad);
@@ -122,7 +122,7 @@ public final class TapService extends AccessibilityService {
         TextView handle = new TextView(themed) {
             @Override public boolean performClick() { super.performClick(); return true; }
         };
-        handle.setText(L.t(relayMode ? L.t("跃点　移动面板") : L.t("循济　移动面板"))); handle.setTextColor(Ui.INK); handle.setTextSize(Ui.SUBTITLE_SP);
+        handle.setText(target.label); handle.setSingleLine(true); handle.setEllipsize(android.text.TextUtils.TruncateAt.END); handle.setTextColor(Ui.INK); handle.setTextSize(Ui.SUBTITLE_SP);
         handle.setGravity(Gravity.CENTER); handle.setMinHeight(Ui.dp(this, 48)); handle.setClickable(true);
         handle.setContentDescription(L.t("移动控制面板，点击左右移位，也可拖动位置"));
         handle.setOnClickListener(v -> {
@@ -143,11 +143,6 @@ public final class TapService extends AccessibilityService {
         if (selectionMode) bottom.addView(pickButton, Ui.actionParams(this));
         bottom.addView(Ui.button(themed, L.t("关闭"), false, v -> closePanel()), Ui.actionParams(this));
         panel.addView(bottom);
-        LinearLayout colors = new LinearLayout(themed);
-        colorPickButton = Ui.button(themed, L.t("检测点"), false, v -> choosePoint(1));
-        actionPickButton = Ui.button(themed, L.t("动作点"), false, v -> choosePoint(2));
-        colors.addView(colorPickButton, Ui.actionParams(this)); colors.addView(actionPickButton, Ui.actionParams(this));
-        if (selectionMode) panel.addView(colors);
         panelParams = layout(Ui.dp(this, 220), -2, false);
         panelParams.x = Ui.dp(this, 12); panelParams.y = Ui.dp(this, 100);
         handle.setOnTouchListener(new View.OnTouchListener() {
@@ -197,8 +192,6 @@ public final class TapService extends AccessibilityService {
         if (panel == null) return;
         panelStatus.setText(status); startButton.setEnabled(!isRunning() && picker == null);
         pickButton.setEnabled(!isRunning() && picker == null); stopButton.setEnabled(isRunning() || picker != null);
-        colorPickButton.setEnabled(Build.VERSION.SDK_INT >= 30 && !isRunning() && picker == null);
-        actionPickButton.setEnabled(Build.VERSION.SDK_INT >= 30 && !isRunning() && picker == null);
     }
     private boolean unlocked() {
         return getSystemService(PowerManager.class).isInteractive() && !getSystemService(KeyguardManager.class).isKeyguardLocked();
@@ -210,7 +203,10 @@ public final class TapService extends AccessibilityService {
 
     private void startRun() {
         if (isRunning()) return;
-        if (relayMode) { startRelay(); return; }
+        if (TapTarget.resolve(this, targetPackage) == null || !targetVisible(null)) {
+            toast(L.t("请切换到选定的应用"));
+            return;
+        }
         removeMarker();
         try {
             if (!store.accepted() || !store.runNoticeSeen()) throw new IllegalStateException(L.t("请先在应用中阅读并确认用途和运行说明"));
@@ -223,42 +219,16 @@ public final class TapService extends AccessibilityService {
             for (ClickStep step : activePlan.steps) {
                 if (bounds.contains(step.x, step.y)) throw new IllegalArgumentException(L.t("控制面板遮挡了点击坐标，请拖动移开后再开始"));
             }
-            ColorRule rule = draft.colorRule;
-            if (rule != null && rule.enabled) {
-                if (Build.VERSION.SDK_INT < 30) throw new IllegalArgumentException(L.t("颜色检测需要 Android 11 或更高版本"));
-                rule.validateScreen(activePlan.width, activePlan.height);
-                if (obscured(rule.x, rule.y) || (!rule.back && obscured(rule.tapX, rule.tapY)))
-                    throw new IllegalArgumentException(L.t("控制面板遮挡颜色规则坐标，请移开后开始"));
-            }
-            stopColorMonitor();
             runner.start(activePlan);
-            if (rule != null && rule.enabled && Build.VERSION.SDK_INT >= 30) {
-                colorMonitor = new ColorMonitor(this, runner, rule, activePlan,
-                    () -> environmentMatches() && panel != null && panel.getVisibility() == View.VISIBLE
-                        && !obscured(rule.x, rule.y) && (rule.back || !obscured(rule.tapX, rule.tapY)),
-                    text -> { status = text; updatePanel(); notifyState(); });
-                colorMonitor.start();
-            }
         } catch (IllegalArgumentException | IllegalStateException e) {
             status = e.getMessage(); updatePanel(); notifyState(); toast(status);
         }
     }
-    private void startRelay() {
-        if (Build.VERSION.SDK_INT < 30) { toast(L.t("实时屏幕检测需要 Android 11 或更高版本")); return; }
-        RelayConfig config = new RelayConfig(this);
-        if (!config.ready(ScreenInfo.read(this))) { toast(L.t("请先在跃点页面校准地图、里程与 Wi-Fi 开关")); return; }
-        if (!getApplicationContext().getSystemService(android.net.wifi.WifiManager.class).isWifiEnabled()) { toast(L.t("请先开启 Wi-Fi 和移动数据")); return; }
-        if (!unlocked() || !store.accepted()) return;
-        int[] location = new int[2]; panel.getLocationOnScreen(location);
-        Rect panelRect = new Rect(location[0], location[1], location[0] + panel.getWidth(), location[1] + panel.getHeight());
-        if (Rect.intersects(panelRect, config.map) || Rect.intersects(panelRect, config.distance)) {
-            toast(L.t("请将悬浮面板移到地图和里程区域之外")); return;
-        }
-        relayMonitor = new RelayMonitor(this, config,
-            message -> { status = message; updatePanel(); notifyState(); }, () -> { updatePanel(); notifyState(); });
-        relayMonitor.start(); updatePanel(); notifyState();
-    }
     boolean dispatchClick(ClickStep step, SequenceRunner.Result result) {
+        if (!targetVisible(step)) {
+            runner.stop(L.t("已离开目标应用，连点已停止"));
+            return false;
+        }
         if (!environmentMatches() || panel == null || panel.getVisibility() != View.VISIBLE) {
             runner.stop(L.t("屏幕或控制面板状态变化，已停止")); return false;
         }
@@ -276,27 +246,14 @@ public final class TapService extends AccessibilityService {
         }, engineHandler);
     }
 
-    boolean obscured(int x, int y) {
-        if (panel == null) return true;
-        int[] location = new int[2]; panel.getLocationOnScreen(location);
-        return x >= location[0] && x < location[0] + panel.getWidth()
-            && y >= location[1] && y < location[1] + panel.getHeight();
-    }
-    private void stopColorMonitor() {
-        if (colorMonitor != null) { colorMonitor.stop(); colorMonitor = null; }
-    }
-
     private void choosePoint() {
-        choosePoint(0);
-    }
-    private void choosePoint(int kind) {
+        if (!targetVisible(null)) { toast(L.t("请切换到选定的应用")); return; }
         if (isRunning() || picker != null) return;
-        if (kind != 0 && Build.VERSION.SDK_INT < 30) return;
         if (!unlocked()) { toast(L.t("请先解锁屏幕")); return; }
         final ScreenInfo screen = ScreenInfo.read(this);
         try {
             Store.Draft d = store.load(screen);
-            if (!screen.matches(d) && (!d.steps.isEmpty() || d.colorRule != null)) throw new IllegalStateException(L.t("屏幕已变化，请返回应用清空旧步骤后重新取点"));
+            if (!screen.matches(d) && !d.steps.isEmpty()) throw new IllegalStateException(L.t("屏幕已变化，请返回应用清空旧步骤后重新取点"));
         } catch (IllegalStateException e) { toast(e.getMessage()); return; }
         removeMarker();
         FrameLayout layer = new FrameLayout(themed); layer.setBackgroundColor(0x180F172A);
@@ -305,9 +262,9 @@ public final class TapService extends AccessibilityService {
         };
         target.setContentDescription(L.t("点选屏幕上的坐标，选点不会点击下方应用"));
         layer.addView(target, new FrameLayout.LayoutParams(-1, -1));
-        TextView hint = Ui.text(themed, (kind == 1 ? L.t("点选颜色检测位置") : kind == 2 ? L.t("点选颜色命中后的点击位置") : L.t("点选位置，记录坐标")) + L.t("\n不会点击下方页面"), Ui.INK);
+        TextView hint = Ui.text(themed, L.t("点选位置，记录坐标"), Ui.INK);
         hint.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
-        hint.setBackground(Ui.background(this, Color.WHITE, 12));
+        hint.setBackground(Ui.background(this, Ui.SURFACE, 12));
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hintParams.topMargin = Ui.dp(this, 48); layer.addView(hint, hintParams);
         Button cancel = Ui.button(themed, L.t("取消取点"), false, v -> cancelPicker());
@@ -317,7 +274,7 @@ public final class TapService extends AccessibilityService {
             if (event.getPointerCount() > 1) { cancelPicker(); toast(L.t("请一次选择一个位置")); return true; }
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 view.performClick(); int x = Math.round(event.getRawX()), y = Math.round(event.getRawY());
-                cancelPicker(); savePoint(screen, x, y, kind);
+                cancelPicker(); savePoint(screen, x, y);
             } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) cancelPicker();
             return true;
         });
@@ -325,27 +282,23 @@ public final class TapService extends AccessibilityService {
         try { windows.addView(picker, layout(-1, -1, false)); updatePanel(); }
         catch (RuntimeException e) { cancelPicker(); toast(L.t("无法显示取点层，请检查辅助功能状态")); }
     }
-    private void savePoint(ScreenInfo screen, int x, int y, int kind) {
+    private void savePoint(ScreenInfo screen, int x, int y) {
         try {
             ScreenInfo now = ScreenInfo.read(this);
             if (screen.width != now.width || screen.height != now.height || screen.rotation != now.rotation || !unlocked())
                 throw new IllegalStateException(L.t("屏幕已变化，本次取点已取消"));
             Store.Draft d = store.load(now);
             if (!now.matches(d)) {
-                if (!d.steps.isEmpty() || d.colorRule != null) throw new IllegalStateException(L.t("坐标基准已变化，请重新取点"));
+                if (!d.steps.isEmpty()) throw new IllegalStateException(L.t("坐标基准已变化，请重新取点"));
                 d.width = now.width; d.height = now.height; d.rotation = now.rotation;
             }
-            if (kind == 0) {
-                d.steps.add(new ClickStep(x, y, 50, 500));
-                status = L.t("已添加第 ") + d.steps.size() + L.t(" 步 (") + x + ", " + y + ")";
-            } else {
-                ColorRule old = d.colorRule == null ? new ColorRule(false, now.width / 2, now.height / 2, 0xFFFFFF, 16, 2, 500, true, 0, 0) : d.colorRule;
-                d.colorRule = new ColorRule(old.enabled, kind == 1 ? x : old.x, kind == 1 ? y : old.y, old.rgb,
-                    old.tolerance, old.confirmations, old.intervalMs, kind == 1 && old.back, kind == 2 ? x : old.tapX, kind == 2 ? y : old.tapY);
-                status = L.t("已记录") + (kind == 1 ? L.t("检测点") : L.t("动作点")) + " (" + x + ", " + y + L.t(")\n回应用检查并开启颜色规则");
-            }
+            if (!targetVisible(null)) throw new IllegalStateException(L.t("请切换到选定的应用"));
+            d.steps.add(new ClickStep(x, y, 50, 500));
             store.save(d);
-            showMarker(x, y, kind == 0 ? String.valueOf(d.steps.size()) : kind == 1 ? L.t("色") : L.t("点")); updatePanel(); notifyState();
+            status = L.t("已添加第 ") + d.steps.size() + L.t(" 步 (") + x + ", " + y + ")";
+            showMarker(x, y, String.valueOf(d.steps.size()));
+            updatePanel();
+            notifyState();
             if (configObserver != null) configObserver.run();
         } catch (IllegalArgumentException | IllegalStateException e) { toast(e.getMessage()); }
     }
@@ -374,17 +327,12 @@ public final class TapService extends AccessibilityService {
         catch (IllegalArgumentException ignored) { /* Already removed by the system. */ }
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.getPackageName() != null) {
-            String name = event.getPackageName().toString();
-            if (!name.equals(getPackageName())) foregroundPackage = name;
-        }
-        if (loopRunning() && !environmentMatches()) runner.stop(L.t("屏幕状态变化，已停止"));
-        if (relayMonitor != null) relayMonitor.checkEnvironment();
+        if (isRunning() && (!environmentMatches() || !targetVisible(null)))
+            runner.stop(L.t("已离开目标应用，连点已停止"));
     }
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config); cancelPicker(); removeMarker();
-        if (loopRunning() && !environmentMatches()) runner.stop(L.t("屏幕尺寸或方向变化，已停止"));
-        if (relayMonitor != null) relayMonitor.checkEnvironment();
+        if (isRunning() && !environmentMatches()) runner.stop(L.t("屏幕尺寸或方向变化，已停止"));
         repositionPanel();
     }
     @Override public void onInterrupt() { cancelPicker(); removeMarker(); stopAll(L.t("辅助功能被中断，已停止")); }

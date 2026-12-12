@@ -1,12 +1,12 @@
 package org.hachile.tongjitap;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.net.Uri;
-import android.graphics.Color;
+import android.view.Gravity;
+import java.util.List;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -23,7 +23,10 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     static final String PROJECT_URL = "https://github.com/GPDdev/TongjiTap";
     private Store store;
     private Store.Draft draft;
-    private TextView status, permission;
+    private TextView permission;
+    private WifiTimerPage wifiTimer;
+    private boolean historyOpen;
+    private BlueUi.Row checkRow;
     private LinearLayout editor;
     private boolean consentShowing;
     private ScreenshotImport screenshotImport;
@@ -47,11 +50,12 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     @Override public void onCreate(Bundle state) {
         setTheme(R.style.AppTheme); super.onCreate(state); L.init(this); Ui.apply(this); store = new Store(this);
         preferences = new AppPreferences(this); restoredState = state;
+        wifiTimer = new WifiTimerPage(this);
         getOnBackPressedDispatcher().addCallback(this, tutorialBack);
         if (state == null) preferences.launch();
         selectedTab = state == null ? getIntent().getIntExtra("tab", 0) : state.getInt("tab", 0);
-        selectedTab = Math.max(0, Math.min(3, selectedTab));
-        if (Intent.ACTION_SEND.equals(getIntent().getAction())) selectedTab = 1;
+        selectedTab = Tabs.restore(selectedTab);
+        if (Intent.ACTION_SEND.equals(getIntent().getAction())) selectedTab = Tabs.STRIDE;
         updater = new UpdateChecker();
         updatePresented = state != null && state.getBoolean("updatePresented");
         if (state != null && state.getBoolean("guide.open")) renderTutorial();
@@ -91,33 +95,25 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     }
     private void render() {
         tutorialBack.setEnabled(false);
-        status = permission = null; editor = null; unavailableMoves.clear();
+        permission = null; editor = null; checkRow = null; unavailableMoves.clear();
         if (store.accepted() && (!preferences.tutorialDone() || tutorial != null)) { renderTutorial(); return; }
         LinearLayout shell = Ui.column(this); shell.setBackgroundColor(Ui.BG);
         FrameLayout content = new FrameLayout(this); shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        View separator = new View(this); separator.setBackgroundColor(Ui.LINE); shell.addView(separator, new LinearLayout.LayoutParams(-1, Ui.dp(this, 1)));
-        LinearLayout nav = new LinearLayout(this); nav.setBackgroundColor(Ui.SURFACE); nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        String[] labels = {L.t("循济"), L.t("随步"), L.t("跃点"), L.t("更多")};
-        for (int i = 0; i < labels.length; i++) {
-            final int tab = i; LinearLayout item = Ui.column(this); item.setGravity(android.view.Gravity.CENTER);
-            item.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6)); item.setClickable(true); item.setFocusable(true);
-            item.setContentDescription(L.t(labels[i])); item.setSelected(selectedTab == i);
-            item.setBackground(Ui.background(this, selectedTab == i ? (Ui.dark ? 0xff233a5c : 0xffe8efff) : Ui.SURFACE, 18));
-            NavIcon icon = new NavIcon(this, i, selectedTab == i); item.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)));
-            TextView label = Ui.text(this, labels[i], selectedTab == i ? Ui.BLUE : Ui.MUTED); label.setGravity(android.view.Gravity.CENTER); item.addView(label);
-            item.setOnClickListener(v -> { selectedTab = tab; render(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); lp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0); nav.addView(item, lp);
-        }
-        shell.addView(nav); installRoot(shell, labels[selectedTab]);
-        if (selectedTab == 1 && store.accepted()) {
+        shell.addView(BlueUi.navigation(this, selectedTab, tab -> { selectedTab = tab; render(); }));
+        installRoot(shell, BlueUi.tabLabel(selectedTab));
+        if (selectedTab == Tabs.STRIDE && store.accepted()) {
             if (stride == null) stride = new StridePage(this, restoredState);
             if (stride.root.getParent() != null) ((android.view.ViewGroup) stride.root.getParent()).removeView(stride.root);
             content.addView(stride.root); stride.applyScreenFlag(); if (resumed) stride.onStart();
         } else {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); LinearLayout page = Ui.column(this);
-            int p = Ui.dp(this, 20); page.setPadding(p, p, p, p); scroll.addView(page); content.addView(scroll);
-            if (selectedTab == 2) relayPage(page); else if (selectedTab == 3) morePage(page); else loopPage(page);
+            int p = Ui.dp(this, 20);
+            int inset = Math.max(p, (getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 620)) / 2);
+            page.setPadding(inset, p, inset, p); scroll.setVerticalScrollBarEnabled(false); scroll.addView(page); content.addView(scroll);
+            if (selectedTab == Tabs.RELAY) wifiTimer.render(page);
+            else if (selectedTab == Tabs.MORE) morePage(page);
+            else loopPage(page);
         }
     }
     private void installRoot(View root, String paneTitle) {
@@ -137,111 +133,253 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
             } else getWindow().getDecorView().setSystemUiVisibility(Ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (android.os.Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
         });
     }
-    private void heading(LinearLayout page, String title, String english, String description) {
-        page.addView(Ui.title(this, title)); if (!L.language.equals("zh")) page.addView(Ui.text(this, english, Ui.BLUE)); Ui.gap(page, 10);
-        page.addView(Ui.text(this, description, Ui.MUTED)); Ui.gap(page, 22);
-    }
     private void loopPage(LinearLayout page) {
-        String problem = null;
-        try { draft = store.load(ScreenInfo.read(this)); } catch (IllegalStateException e) { draft = null; problem = e.getMessage(); }
-        heading(page, L.t("循济"), "Loop", L.t("把重复点击交给一组清晰的步骤"));
-        LinearLayout control = Ui.card(this);
-        permission = Ui.text(this, "", Ui.MUTED); control.addView(permission);
-        status = Ui.heading(this, ""); control.addView(status);
-        control.addView(Ui.button(this, L.t("打开悬浮控制面板"), true, v -> openPanel()));
-        control.addView(Ui.button(this, L.t("辅助功能权限设置"), false, v -> permissions())); page.addView(control);
-        editor = Ui.column(this); page.addView(editor);
-        if (problem != null) { editor.addView(Ui.text(this, problem, Ui.MUTED)); editor.addView(Ui.button(this, L.t("重设本地配置"), false, v -> reset())); refreshStatus(); return; }
-        LinearLayout repeat = Ui.card(this); repeat.addView(Ui.heading(this, L.t("整组循环 ") + draft.loops + L.t(" 次")));
-        repeat.addView(Ui.text(this, L.t("依次执行全部步骤，计为一次循环。"), Ui.MUTED));
-        repeat.addView(Ui.button(this, L.t("设置循环次数"), false, v -> editLoops())); editor.addView(repeat);
-        editor.addView(Ui.heading(this, L.t("点击步骤"))); Ui.gap(editor, 8);
-        editor.addView(Ui.text(this, draft.width + " × " + draft.height + " px", Ui.MUTED)); Ui.gap(editor, 8);
-        if (!ScreenInfo.read(this).matches(draft)) editor.addView(Ui.text(this, L.t("屏幕尺寸或方向已变化，请清空并重新取点。"), Ui.MUTED));
-        if (draft.steps.isEmpty()) { LinearLayout empty = Ui.card(this); empty.addView(Ui.heading(this, L.t("从第一个点击点开始"))); empty.addView(Ui.text(this, L.t("截取目标页面，导入截图后点选按钮的位置。"), Ui.MUTED)); editor.addView(empty); }
-        for (int i = 0; i < draft.steps.size(); i++) addStepCard(i);
-        editor.addView(Ui.button(this, L.t("从截图添加步骤"), true, v -> screenshotImport.open(ScreenshotImport.STEP)));
-        editor.addView(Ui.button(this, L.t("悬浮窗选点"), false, v -> {
-            if (!editable()) return; TapService service = TapService.alive(); if (service == null) permissions(); else service.showSelectionPanel();
-        }));
-        editor.addView(Ui.button(this, L.t("清空步骤并重新取点"), false, v -> reset())); Ui.gap(editor, 18); addColorCard();
-        page.addView(Ui.button(this, L.t("操作说明"), false, v -> instructions())); refreshStatus();
-    }
-    private void relayPage(LinearLayout page) {
-        heading(page, L.t("跃点"), "Relay", L.t("绿点位移与里程增量，同时确认后切换网络"));
-        RelayConfig c = new RelayConfig(this); boolean supported = android.os.Build.VERSION.SDK_INT >= 30;
-        LinearLayout intro = Ui.card(this); intro.addView(Ui.heading(this, L.t("开始之前")));
-        intro.addView(Ui.text(this, L.t("开启 Wi-Fi 和移动数据；在系统设置中连接 TJ-WIFI，保存密码并开启自动连接。"), Ui.INK));
-        intro.addView(Ui.text(this, L.t("应用不读取或保存校园网密码。关闭 Wi-Fi 后可能使用移动数据。"), Ui.MUTED));
-        intro.addView(Ui.button(this, L.t("打开 Wi-Fi 设置"), false, v -> openSettings(Settings.ACTION_WIFI_SETTINGS)));
-        intro.addView(Ui.button(this, L.t("打开移动网络设置"), false, v -> openSettings(Settings.ACTION_WIRELESS_SETTINGS))); page.addView(intro);
-        LinearLayout calibrate = Ui.card(this); calibrate.addView(Ui.heading(this, L.t("截图校准")));
-        calibrate.addView(Ui.text(this, L.t("使用运动中的完整截图。地图区域避开按钮，里程区域只保留数字和单位。"), Ui.MUTED));
-        String[] names = {L.t("框选地图区域"), L.t("框选里程区域"), L.t("选择 Wi-Fi 开关")};
-        boolean[] ready = {!c.map.isEmpty(), !c.distance.isEmpty(), c.wifiX >= 0};
-        for (int i = 0; i < 3; i++) {
-            final int kind = ScreenshotImport.MAP + i;
-            Button b = Ui.button(this, names[i] + (ready[i] && c.matches(ScreenInfo.read(this)) ? "  ✓" : ""), false, v -> screenshotImport.open(kind)); b.setEnabled(supported && !busy()); calibrate.addView(b);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Ui.title(this, L.t("连点器")), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView help = Ui.text(this, L.t("教程"), Ui.BLUE);
+        help.setGravity(Gravity.CENTER);
+        help.setMinHeight(Ui.dp(this, 48));
+        help.setMinWidth(Ui.dp(this, 64));
+        help.setBackground(BlueUi.ripple(this, android.graphics.Color.TRANSPARENT, 14));
+        help.setOnClickListener(v -> tutorialFor(Tabs.LOOP));
+        header.addView(help);
+        page.addView(header);
+        Ui.gap(page, 16);
+        ScreenInfo screen = ScreenInfo.read(this);
+        try {
+            draft = store.load(screen);
+        } catch (IllegalStateException error) {
+            draft = null;
+            page.addView(Ui.text(this, error.getMessage(), Ui.MUTED));
+            page.addView(Ui.button(this, "重设本地配置", false, v -> reset()));
+            return;
         }
-        calibrate.addView(Ui.button(this, L.t("位移阈值：") + c.jumpPercent + "%", false, v -> {
-            if (!editable()) return; String[] choices = {"10%", "15%", "20%", "25%"};
-            Ui.dialog(this, L.t("位移占地图区域的比例")).setItems(choices, (d, which) -> { c.jumpPercent = 10 + which * 5; c.save(this, ScreenInfo.read(this)); render(); }).show();
-        })); page.addView(calibrate);
-        LinearLayout run = Ui.card(this); run.addView(Ui.heading(this, L.t("双条件检测")));
-        run.addView(Ui.text(this, L.t("单次里程增加超过 0.02 km，且绿点明显移动；下一帧再次确认后，执行一次 Wi-Fi 开关。"), Ui.INK));
-        run.addView(Ui.text(this, L.t("每次切换后重新建立基准。识别模糊时等待；连续识别失败、锁屏或切换失败时停止。"), Ui.MUTED));
-        status = Ui.text(this, TapService.alive() == null ? L.t("尚未开始") : TapService.alive().status(), Ui.MUTED); run.addView(status);
-        Button start = Ui.button(this, supported ? L.t("打开跃点控制面板") : L.t("需要 Android 11 或更高版本"), true, v -> prepareRelay()); start.setEnabled(supported && c.ready(ScreenInfo.read(this)) && !busy()); run.addView(start); page.addView(run);
+        page.addView(new TapSummary(this, draft));
+        Ui.gap(page, 12);
+        editor = Ui.column(this);
+        page.addView(editor);
+        LinearLayout configuration = BlueUi.group(this);
+        TapTarget target = TapTarget.resolve(this, store.target());
+        BlueUi.Row app = new BlueUi.Row(this, L.t("目标应用"), target == null ? L.t("选择应用") : target.label,
+                this::chooseTarget, false, BlueUi.Mark.Kind.TARGET);
+        app.value.setTextColor(Ui.BLUE);
+        configuration.addView(app);
+        BlueUi.divider(configuration);
+        configuration.addView(new BlueUi.Row(this, L.t("循环次数"), String.valueOf(draft.loops),
+                this::editLoops, false, BlueUi.Mark.Kind.REPEAT));
+        BlueUi.divider(configuration);
+        BlueUi.Row access = new BlueUi.Row(this, L.t("无障碍服务"), L.t("未开启"),
+                this::permissions, false, BlueUi.Mark.Kind.SHIELD);
+        permission = access.value;
+        configuration.addView(access);
+        editor.addView(configuration);
+        Ui.gap(editor, 10);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(Ui.heading(this, L.t("点击步骤")), new LinearLayout.LayoutParams(0, -2, 1));
+        if (!draft.steps.isEmpty()) {
+            TextView clear = Ui.text(this, L.t("清空"), Ui.BLUE);
+            clear.setMinWidth(Ui.dp(this, 56));
+            clear.setMinHeight(Ui.dp(this, 48));
+            clear.setGravity(Gravity.CENTER);
+            clear.setOnClickListener(v -> reset());
+            bar.addView(clear);
+            TextView add = Ui.text(this, L.t("添加步骤"), Ui.BLUE);
+            add.setMinHeight(Ui.dp(this, 48));
+            add.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+            add.setGravity(Gravity.CENTER);
+            add.setBackground(BlueUi.ripple(this, Ui.TONAL, 16));
+            add.setOnClickListener(v -> addStep());
+            bar.addView(add);
+        }
+        editor.addView(bar);
+        Ui.gap(editor, 6);
+        boolean matches = screen.matches(draft);
+        if (!matches) {
+            editor.addView(Ui.text(this, L.t("屏幕尺寸或方向已变化，请清空并重新取点。"), Ui.MUTED));
+            if (draft.steps.isEmpty()) editor.addView(Ui.button(this, "清空并重设", false, v -> reset()));
+        }
+        if (draft.steps.isEmpty() && matches) {
+            LinearLayout empty = BlueUi.group(this);
+            int p = Ui.dp(this, 16);
+            empty.setPadding(p, Ui.dp(this, 6), p, p);
+
+            empty.addView(Ui.button(this, "从截图添加步骤", true, v -> screenshotImport.open(-1)));
+            LinearLayout methods = new LinearLayout(this);
+            methods.addView(Ui.button(this, "输入坐标", false, v -> editStep(-1)), Ui.actionParams(this));
+            methods.addView(Ui.button(this, "悬浮窗选点", false, v -> openPanel(true)), Ui.actionParams(this));
+            empty.addView(methods);
+            editor.addView(empty);
+        } else if (!draft.steps.isEmpty()) {
+            LinearLayout steps = BlueUi.group(this);
+            for (int i = 0; i < draft.steps.size(); i++) {
+                if (i != 0) BlueUi.divider(steps);
+                addStepCard(steps, i);
+            }
+            editor.addView(steps);
+            Ui.gap(editor, 8);
+            Button panel = Ui.button(this, "打开悬浮控制面板", true, v -> openPanel(false));
+            if (!matches) unavailableMoves.add(panel);
+            editor.addView(panel);
+        }
+        refreshStatus();
     }
-    private void prepareRelay() {
-        if (!editable()) return; TapService service = TapService.alive(); if (service == null) { permissions(); return; }
-        LinearLayout content = form(); content.addView(Ui.text(this, L.t("每次开始前，请确认以下设置。应用无法核实校园网密码和自动连接设置。"), Ui.MUTED));
-        CheckBox data = new CheckBox(this); data.setText(L.t("已开启 Wi-Fi 和移动数据")); data.setTextSize(Ui.BODY_SP); content.addView(data);
-        CheckBox campus = new CheckBox(this); campus.setText(L.t("TJ-WIFI 已保存密码并开启自动连接")); campus.setTextSize(Ui.BODY_SP); content.addView(campus);
-        AlertDialog dialog = Ui.dialog(this, L.t("运行准备")).setView(content).setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("打开面板"), null).create();
-        dialog.setOnShowListener(d -> {
-            Button b = dialog.getButton(AlertDialog.BUTTON_POSITIVE); b.setEnabled(false);
-            android.widget.CompoundButton.OnCheckedChangeListener check = (v, checked) -> b.setEnabled(data.isChecked() && campus.isChecked()); data.setOnCheckedChangeListener(check); campus.setOnCheckedChangeListener(check);
-            b.setOnClickListener(v -> {
-                if (!getApplicationContext().getSystemService(android.net.wifi.WifiManager.class).isWifiEnabled()) { toast(L.t("请先开启 Wi-Fi 和移动数据")); return; }
-                dialog.dismiss(); service.showRelayPanel();
-            });
-        }); dialog.show();
+
+    private void addStep() {
+        Ui.dialog(this, "添加步骤").setItems(new String[]{"从截图添加步骤", "输入坐标", "悬浮窗选点"},
+                (d, i) -> {
+                    if (i == 0) screenshotImport.open(-1);
+                    else if (i == 1) editStep(-1);
+                    else openPanel(true);
+                }).show();
     }
+
+    private void chooseTarget() {
+        if (!editable()) return;
+        List<TapTarget> apps = TapTarget.installed(this);
+        if (apps.isEmpty()) {
+            Ui.dialog(this, "选择应用").setMessage(L.t("暂无支持的应用。系统应用和微信不可选。"))
+                    .setPositiveButton("知道了", null).show();
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i).label;
+        Ui.dialog(this, "选择应用").setItems(labels, (dialog, index) -> {
+            if (!editable()) return;
+            try {
+                store.target(apps.get(index).name);
+                render();
+            } catch (IllegalStateException e) { toast(e.getMessage()); }
+        }).setNegativeButton("取消", null).show();
+    }
+
+    private void section(LinearLayout page, String label, LinearLayout rows) {
+        Ui.gap(page, 22);
+        page.addView(Ui.heading(this, label));
+        Ui.gap(page, 10);
+        page.addView(rows);
+    }
+
     private void morePage(LinearLayout page) {
-        heading(page, L.t("更多"), "More", L.t("让循济更合你的习惯"));
-        LinearLayout about = Ui.card(this); about.addView(Ui.heading(this, L.t("循济 / TongjiTap"))); about.addView(Ui.text(this, L.t("当前版本 ") + BuildConfig.VERSION_NAME, Ui.MUTED));
-        TextView history = Ui.text(this, ChangeLog.TEXT, Ui.INK); history.setVisibility(View.GONE); history.setTextIsSelectable(true);
-        Button expand = Ui.button(this, L.t("展开完整更新日志"), false, v -> { boolean show = history.getVisibility() != View.VISIBLE; history.setVisibility(show ? View.VISIBLE : View.GONE); ((Button) v).setText(show ? L.t("收起更新日志") : L.t("展开完整更新日志")); }); about.addView(expand); about.addView(history); page.addView(about);
-        LinearLayout updates = Ui.card(this); updates.addView(Ui.heading(this, L.t("应用更新")));
-        updates.addView(Ui.button(this, L.t("下载最新版"), true, v -> openUrl(UpdateChecker.DOWNLOAD)));
-        CheckBox reminder = new CheckBox(this); reminder.setText(L.t("自动更新提醒")); reminder.setTextSize(Ui.BODY_SP);
-        reminder.setMinHeight(Ui.dp(this, 48)); reminder.setTextColor(Ui.INK); reminder.setChecked(preferences.updateReminder());
+        page.addView(Ui.title(this, L.t("更多")));
+        Ui.gap(page, 20);
+        LinearLayout about = BlueUi.group(this);
+        LinearLayout brand = new LinearLayout(this);
+        int pad = Ui.dp(this, 16);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(pad, pad, pad, pad);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        brand.addView(logo, MusicUi.size(this, 56, 56));
+        LinearLayout identity = Ui.column(this);
+        identity.setPadding(pad, 0, 0, 0);
+        identity.addView(Ui.heading(this, getString(R.string.app_name)));
+        identity.addView(Ui.text(this, BuildConfig.VERSION_NAME, Ui.MUTED));
+        brand.addView(identity);
+        about.addView(brand);
+        BlueUi.divider(about);
+        TextView history = Ui.text(this, getString(R.string.stable_changes), Ui.MUTED);
+        history.setPadding(pad, 0, pad, pad);
+        history.setTextIsSelectable(true);
+        history.setVisibility(historyOpen ? View.VISIBLE : View.GONE);
+        BlueUi.Row expand = new BlueUi.Row(this, L.t("更新日志"), "", () -> {});
+        expand.setExpanded(historyOpen);
+        expand.setOnClickListener(v -> {
+            historyOpen = !historyOpen;
+            expand.setExpanded(historyOpen);
+            history.setVisibility(historyOpen ? View.VISIBLE : View.GONE);
+        });
+        about.addView(expand);
+        about.addView(history);
+        BlueUi.divider(about);
+        checkRow = new BlueUi.Row(this, L.t("检查更新"), "", this::manualUpdate);
+        about.addView(checkRow);
+        BlueUi.divider(about);
+        Switch reminder = new Switch(this);
+        reminder.setText(L.t("自动更新提醒"));
+        reminder.setTextSize(Ui.BODY_SP);
+        reminder.setPadding(pad, 0, pad, 0);
+        reminder.setMinHeight(Ui.dp(this, 58));
+        reminder.setTextColor(Ui.INK);
+        reminder.setChecked(preferences.updateReminder());
         reminder.setOnCheckedChangeListener((button, checked) -> {
-            preferences.updateReminder(checked); pendingVersion = null; updatePresented = false; updater.reset();
+            preferences.updateReminder(checked);
+            pendingVersion = null;
+            updatePresented = false;
+            updater.reset();
+            resetCheckRow();
             if (checked) checkForUpdate();
-        }); updates.addView(reminder);
-        updates.addView(Ui.text(this, L.t("开启后，打开应用时向 GitHub 检查新版本；有更新才提醒，不会自动下载安装。"), Ui.MUTED)); page.addView(updates);
-        LinearLayout preferencesCard = Ui.card(this); preferencesCard.addView(Ui.heading(this, L.t("偏好设置")));
-        preferencesCard.addView(Ui.button(this, L.t("语言 / Language"), false, v -> {
+        });
+        about.addView(reminder);
+        page.addView(about);
+        LinearLayout settings = BlueUi.group(this);
+        settings.addView(new BlueUi.Row(this, L.t("语言 / Language"), AppPreferences.languageName(preferences.language()), () -> {
             if (!editable()) return;
-            Ui.dialog(this, L.t("语言 / Language")).setItems(new String[]{"简体中文", "English", "日本語", "Deutsch"}, (d, i) -> { preferences.language(new String[]{"zh", "en", "ja", "de"}[i]); recreate(); }).show();
+            Ui.dialog(this, "语言 / Language").setItems(new String[]{"简体中文", "English", "日本語", "Deutsch"},
+                    (d, i) -> { preferences.language(new String[]{"zh", "en", "ja", "de"}[i]); recreate(); }).show();
         }));
-        preferencesCard.addView(Ui.button(this, Ui.dark ? L.t("外观：黑夜模式") : L.t("外观：白天模式"), false, v -> {
-            if (!editable()) return;
-            Ui.dialog(this, L.t("外观")).setItems(new String[]{L.t("白天模式"), L.t("黑夜模式")}, (d, i) -> { preferences.theme(i == 0 ? "light" : "dark"); recreate(); }).show();
+        BlueUi.divider(settings);
+        settings.addView(new BlueUi.Row(this, L.t("外观"), Ui.dark ? L.t("黑夜模式") : L.t("白天模式"), () -> {
+            if (editable()) Ui.dialog(this, "外观").setItems(new String[]{"白天模式", "黑夜模式"},
+                    (d, i) -> { preferences.theme(i == 0 ? "light" : "dark"); recreate(); }).show();
         }));
-        preferencesCard.addView(Ui.button(this, L.t("新手教程"), false, v -> { if (!editable()) return; restoredState = null; renderTutorial(); }));
-        preferencesCard.addView(Ui.button(this, L.t("隐私政策与使用说明"), false, v -> fullNotice())); page.addView(preferencesCard);
-        LinearLayout community = Ui.card(this); community.addView(Ui.heading(this, L.t("交流与反馈")));
-        community.addView(Ui.button(this, L.t("QQ 交流群：") + QQ_GROUP, true, v -> copyGroup()));
-        community.addView(Ui.button(this, L.t("GitHub 项目主页"), false, v -> openUrl(PROJECT_URL)));
-        community.addView(Ui.button(this, L.t("开发者个人主页"), false, v -> openUrl("https://home.hachile.org"))); page.addView(community);
-        LinearLayout apps = Ui.card(this); apps.addView(Ui.heading(this, L.t("更多推荐应用")));
-        apps.addView(Ui.button(this, L.t("今刻 / Jinke"), false, v -> openUrl("https://github.com/GPDdev/jinke")));
-        apps.addView(Ui.button(this, "LiveCue", false, v -> openUrl("https://github.com/GPDdev/LiveCue")));
-        apps.addView(Ui.button(this, "ScreenAnswer", false, v -> openUrl("https://github.com/GPDdev/screenanswer"))); page.addView(apps);
-        page.addView(Ui.button(this, "Powered by GPDdev", false, v -> openUrl(PROJECT_URL)));
+        BlueUi.divider(settings);
+        settings.addView(new BlueUi.Row(this, L.t("新手教程"), "", () -> tutorialFor(-1)));
+        BlueUi.divider(settings);
+        settings.addView(new BlueUi.Row(this, L.t("隐私政策与使用说明"), "", this::fullNotice));
+        section(page, L.t("偏好设置"), settings);
+        LinearLayout community = BlueUi.group(this);
+        community.addView(new BlueUi.Row(this, L.t("QQ 交流群"), QQ_GROUP, this::copyGroup));
+        BlueUi.divider(community);
+        community.addView(new BlueUi.Row(this, "GitHub", "", () -> openUrl(PROJECT_URL)));
+        BlueUi.divider(community);
+        community.addView(new BlueUi.Row(this, L.t("开发者个人主页"), "", () -> openUrl("https://home.hachile.org")));
+        section(page, L.t("交流与反馈"), community);
+        LinearLayout apps = BlueUi.group(this);
+        String[] names = {L.t("今刻 / Jinke"), "LiveCue", "ScreenAnswer"};
+        String[] repos = {"jinke", "LiveCue", "screenanswer"};
+        for (int i = 0; i < names.length; i++) {
+            if (i != 0) BlueUi.divider(apps);
+            String repo = repos[i];
+            apps.addView(new BlueUi.Row(this, names[i], "", () -> openUrl("https://github.com/GPDdev/" + repo)));
+        }
+        section(page, L.t("更多推荐应用"), apps);
+        Ui.gap(page, 14);
+        TextView credit = Ui.text(this, "Powered by GPDdev", Ui.BLUE);
+        credit.setGravity(Gravity.CENTER);
+        credit.setMinHeight(Ui.dp(this, 48));
+        credit.setOnClickListener(v -> openUrl(PROJECT_URL));
+        page.addView(credit);
+    }
+
+    private void resetCheckRow() {
+        if (checkRow == null) return;
+        checkRow.setEnabled(true);
+        checkRow.value.setVisibility(View.GONE);
+    }
+
+    private void manualUpdate() {
+        checkRow.setEnabled(false);
+        checkRow.value.setText(L.t("检查中…"));
+        checkRow.value.setVisibility(View.VISIBLE);
+        updater.manual(tag -> {
+            resetCheckRow();
+            if (!resumed || isFinishing() || isDestroyed() || checkRow == null) return;
+            boolean newer = ReleaseVersion.newer(tag, BuildConfig.VERSION_NAME);
+            String message = tag == null ? L.t("无法连接 GitHub，请稍后重试。")
+                    : newer ? L.t("可用版本：") + tag : L.t("当前已是最新版本");
+            Ui.dialog(this, "检查更新").setMessage(message)
+                    .setNegativeButton("关闭", null)
+                    .setPositiveButton(newer ? "下载更新" : "下载最新版", (d, i) -> openUrl(UpdateChecker.DOWNLOAD)).show();
+        });
+    }
+
+    private void tutorialFor(int tab) {
+        if (!editable()) return;
+        restoredState = new Bundle();
+        restoredState.putInt("guide.track", tab);
+        renderTutorial();
     }
     private void renderTutorial() {
         tutorialBack.setEnabled(true);
@@ -280,109 +418,55 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     }
     private void copyGroup() { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("TongjiTap QQ", QQ_GROUP)); toast(L.t("已复制 QQ 群号 ") + QQ_GROUP); }
     private void openUrl(String url) { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (android.content.ActivityNotFoundException e) { toast(L.t("未找到可打开链接的应用")); } }
-    private void openSettings(String action) { try { startActivity(new Intent(action)); } catch (android.content.ActivityNotFoundException e) { toast(L.t("无法打开设置，请手动进入系统设置")); } }
-
-    private void addStepCard(int index) {
-        ClickStep step = draft.steps.get(index); LinearLayout card = Ui.card(this);
-        card.addView(Ui.heading(this, String.format(java.util.Locale.ROOT, L.t("%02d   坐标 (%d, %d)"), index + 1, step.x, step.y))); Ui.gap(card, 6);
-        card.addView(Ui.text(this, L.t("按住 ") + step.durationMs + L.t(" 毫秒，释放后等待 ") + step.waitMs + L.t(" 毫秒"), Ui.MUTED));
-        LinearLayout actions = new LinearLayout(this);
-        Button edit = Ui.button(this, L.t("编辑"), false, v -> editStep(index));
-        Button delete = Ui.button(this, L.t("删除"), false, v -> {
+    private void addStepCard(LinearLayout group, int index) {
+        ClickStep step = draft.steps.get(index);
+        String title = "X " + step.x + "     Y " + step.y;
+        String details = getString(R.string.tap_timing, step.durationMs, step.waitMs);
+        LinearLayout row = MusicUi.row(this);
+        int p = Ui.dp(this, 14);
+        row.setPadding(p, Ui.dp(this, 10), p, Ui.dp(this, 10));
+        row.setBackground(BlueUi.ripple(this, 0, 14));
+        TextView number = Ui.text(this, String.valueOf(index + 1), Ui.BLUE);
+        number.setGravity(Gravity.CENTER);
+        number.setMinWidth(Ui.dp(this, 36));
+        number.setMinHeight(Ui.dp(this, 36));
+        number.setBackground(Ui.background(this, Ui.TONAL, 18));
+        row.addView(number);
+        LinearLayout lines = Ui.column(this);
+        lines.setPadding(p, 0, p, 0);
+        lines.addView(Ui.text(this, title, Ui.INK));
+        lines.addView(Ui.text(this, details, Ui.MUTED));
+        row.addView(lines, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(new BlueUi.Mark(this, BlueUi.Mark.Kind.NEXT, Ui.MUTED), MusicUi.size(this, 16, 20));
+        group.addView(row);
+        row.setOnClickListener(view -> {
             if (!editable()) return;
-            Ui.dialog(this, L.t("删除第 ") + (index + 1) + L.t(" 步？"))
-                .setMessage(L.t("只移除这个步骤。")).setNegativeButton(L.t("取消"), null)
-                .setPositiveButton(L.t("删除"), (d, w) -> {
-                    if (!editable()) return;
-                    change(() -> draft.steps.remove(index));
-                }).show();
+            LinearLayout actions = form();
+            AlertDialog menu = Ui.dialog(this, title).setView(actions).setNegativeButton("取消", null).create();
+            actions.addView(Ui.button(this, "编辑步骤", true, v -> { menu.dismiss(); editStep(index); }));
+            LinearLayout moves = new LinearLayout(this);
+            Button up = Ui.button(this, "上移", false, v -> { menu.dismiss(); move(index, -1); });
+            Button down = Ui.button(this, "下移", false, v -> { menu.dismiss(); move(index, 1); });
+            up.setEnabled(index > 0);
+            down.setEnabled(index < draft.steps.size() - 1);
+            moves.addView(up, Ui.actionParams(this));
+            moves.addView(down, Ui.actionParams(this));
+            actions.addView(moves);
+            actions.addView(Ui.button(this, "删除", false, v -> {
+                menu.dismiss();
+                if (editable()) change(() -> draft.steps.remove(index));
+            }));
+            menu.show();
         });
-        actions.addView(edit, Ui.actionParams(this));
-        actions.addView(delete, Ui.actionParams(this)); card.addView(actions);
-        LinearLayout order = new LinearLayout(this);
-        Button up = Ui.button(this, L.t("上移"), false, v -> move(index, -1)); up.setEnabled(index > 0);
-        Button down = Ui.button(this, L.t("下移"), false, v -> move(index, 1)); down.setEnabled(index + 1 < draft.steps.size());
-        if (index == 0) unavailableMoves.add(up);
-        if (index + 1 == draft.steps.size()) unavailableMoves.add(down);
-        order.addView(up, Ui.actionParams(this));
-        order.addView(down, Ui.actionParams(this)); card.addView(order); editor.addView(card);
     }
 
     private void refreshStatus() {
-        if (status == null) return;
-        TapService service = TapService.alive();
-
-        status.setText(service == null ? L.t("尚未开始") : service.status());
-        if (permission != null) permission.setText(service == null ? L.t("辅助功能未连接") : L.t("辅助功能已连接"));
-        if (editor != null) Ui.enabled(editor, !busy());
-        for (Button button : unavailableMoves) button.setEnabled(false);
-    }
-
-    private void addColorCard() {
-        LinearLayout card = Ui.card(this); card.addView(Ui.heading(this, L.t("颜色触发"))); Ui.gap(card, 8);
-        ColorRule rule = draft.colorRule;
-        String summary = rule == null || !rule.enabled ? L.t("未开启") : L.t("已开启：(") + rule.x + ", " + rule.y + L.t(") 变为 ")
-            + rule.hex() + L.t(" 时，") + (rule.back ? L.t("执行系统返回") : L.t("点击 (") + rule.tapX + ", " + rule.tapY + ")");
-        card.addView(Ui.text(this, summary, Ui.INK)); Ui.gap(card, 6);
-        card.addView(Ui.text(this, android.os.Build.VERSION.SDK_INT < 30 ? L.t("需要 Android 11 及以上。当前系统可使用普通点击步骤。")
-            : L.t("连续检测到目标颜色后，暂停步骤并执行一次动作；画面恢复后继续。"), Ui.MUTED));
-        Button configure = Ui.button(this, L.t("设置颜色规则"), false, v -> editColorRule());
-        Button fromScreenshot = Ui.button(this, L.t("从截图选点取色"), true, v -> screenshotImport.open());
-        if (android.os.Build.VERSION.SDK_INT < 30) { unavailableMoves.add(configure); unavailableMoves.add(fromScreenshot); }
-        card.addView(fromScreenshot); card.addView(configure);
-        Button actionPoint = Ui.button(this, L.t("从截图选择动作点"), false, v -> screenshotImport.open(ScreenshotImport.ACTION));
-        actionPoint.setEnabled(android.os.Build.VERSION.SDK_INT >= 30); if (android.os.Build.VERSION.SDK_INT < 30) unavailableMoves.add(actionPoint); card.addView(actionPoint); editor.addView(card);
-    }
-
-    private EditText textField(LinearLayout parent, String label, String value) {
-        parent.addView(Ui.text(this, label, Ui.MUTED));
-        EditText field = new EditText(this); field.setSingleLine(true); field.setText(value); field.setSelectAllOnFocus(true); field.setTextSize(Ui.BODY_SP);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        field.setContentDescription(label); parent.addView(field); Ui.gap(parent, 10); return field;
-    }
-
-    private void editColorRule() {
-        if (!editable() || android.os.Build.VERSION.SDK_INT < 30) return;
-        if (!ScreenInfo.read(this).matches(draft)) { toast(L.t("屏幕已变化，请清空并重新设置坐标")); return; }
-        ColorRule old = draft.colorRule;
-        LinearLayout form = form();
-        CheckBox enabled = new CheckBox(this); enabled.setText(L.t("启用颜色规则")); enabled.setTextSize(Ui.BODY_SP); enabled.setChecked(old != null && old.enabled);
-        enabled.setMinHeight(Ui.dp(this, 48)); form.addView(enabled);
-        form.addView(Ui.text(this, L.t("开启后会在本机读取屏幕截图中的指定像素，图片随即释放，不保存、不上传。请选页面稳定区域，避开状态栏和面板。"), Ui.MUTED)); Ui.gap(form, 12);
-        LinearLayout fields = Ui.column(this); form.addView(fields);
-        EditText x = number(fields, L.t("检测点 X"), String.valueOf(old == null ? draft.width / 2 : old.x));
-        EditText y = number(fields, L.t("检测点 Y"), String.valueOf(old == null ? draft.height / 2 : old.y));
-        EditText rgb = textField(fields, L.t("目标颜色（#RRGGBB）"), old == null ? "#FFFFFF" : old.hex());
-        EditText tolerance = number(fields, L.t("颜色容差（0～64）"), String.valueOf(old == null ? 16 : old.tolerance));
-        EditText confirmations = number(fields, L.t("连续命中次数（2～10）"), String.valueOf(old == null ? 2 : old.confirmations));
-        EditText interval = number(fields, L.t("检测间隔（500～10000 毫秒）"), String.valueOf(old == null ? 500 : old.intervalMs));
-        fields.addView(Ui.heading(this, L.t("命中后执行")));
-        RadioGroup action = new RadioGroup(this);
-        RadioButton back = new RadioButton(this); back.setId(View.generateViewId()); back.setText(L.t("手机返回键")); back.setTextSize(Ui.BODY_SP); action.addView(back);
-        RadioButton tap = new RadioButton(this); tap.setId(View.generateViewId()); tap.setText(L.t("点击指定坐标")); tap.setTextSize(Ui.BODY_SP); action.addView(tap);
-        action.check(old == null || old.back ? back.getId() : tap.getId()); fields.addView(action);
-        LinearLayout tapFields = Ui.column(this); fields.addView(tapFields);
-        EditText tapX = number(tapFields, L.t("动作点击点 X"), String.valueOf(old == null ? 0 : old.tapX));
-        EditText tapY = number(tapFields, L.t("动作点击点 Y"), String.valueOf(old == null ? 0 : old.tapY));
-        Runnable update = () -> { Ui.enabled(fields, enabled.isChecked()); tapFields.setVisibility(back.isChecked() ? View.GONE : View.VISIBLE); };
-        enabled.setOnCheckedChangeListener((b, checked) -> update.run()); action.setOnCheckedChangeListener((g, id) -> update.run()); update.run();
-        form.addView(Ui.text(this, L.t("动作后等待 1 秒，再确认颜色已变化。持续约 12 秒未恢复会停止，不会反复按返回。也可通过悬浮面板的“检测点”和“动作点”选取坐标。"), Ui.MUTED));
-        ScrollView scroll = new ScrollView(this); scroll.addView(form);
-        AlertDialog dialog = Ui.dialog(this, L.t("颜色触发规则")).setView(scroll)
-            .setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("保存"), null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!editable()) return;
-            try {
-                Store.Draft updated = store.load(ScreenInfo.read(this));
-                if (!ScreenInfo.read(this).matches(updated)) throw new IllegalArgumentException(L.t("屏幕已变化，请重新取点"));
-                if (!enabled.isChecked()) updated.colorRule = old == null ? null : new ColorRule(false, old.x, old.y, old.rgb,
-                    old.tolerance, old.confirmations, old.intervalMs, old.back, old.tapX, old.tapY);
-                else updated.colorRule = new ColorRule(true, parse(x, L.t("检测点 X")), parse(y, L.t("检测点 Y")), ColorRule.parseRgb(rgb.getText().toString()),
-                    parse(tolerance, L.t("颜色容差")), parse(confirmations, L.t("连续命中次数")), parse(interval, L.t("检测间隔")), back.isChecked(),
-                    back.isChecked() ? 0 : parse(tapX, L.t("动作点击点 X")), back.isChecked() ? 0 : parse(tapY, L.t("动作点击点 Y")));
-                store.save(updated); dialog.dismiss(); render();
-            } catch (IllegalArgumentException | IllegalStateException e) { toast(e.getMessage()); }
-        })); dialog.show();
+        if (permission == null) return;
+        boolean connected = TapService.alive() != null;
+        permission.setText(connected ? L.t("已开启") : L.t("未开启"));
+        permission.setTextColor(connected ? Ui.BLUE : Ui.MUTED);
+        Ui.enabled(editor, !busy());
+        for (Button b : unavailableMoves) b.setEnabled(false);
     }
 
     private void move(int index, int delta) {
@@ -438,7 +522,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         AlertDialog dialog = Ui.dialog(this, index < 0 ? L.t("添加步骤") : L.t("编辑第 ") + (index + 1) + L.t(" 步"))
             .setView(scroll).setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("保存"), null).create();
         form.addView(Ui.button(this, L.t("从截图重新选点"), false, v -> {
-            dialog.dismiss(); screenshotImport.open(ScreenshotImport.STEP, index);
+            dialog.dismiss(); screenshotImport.open(index);
         }));
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!editable()) return;
@@ -454,7 +538,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     private void reset() {
         if (!editable()) return;
         Ui.dialog(this, L.t("清空步骤并重设坐标基准？"))
-            .setMessage(L.t("删除已保存的步骤和颜色规则，使用当前屏幕尺寸和方向重新取点。这个操作无法撤销。"))
+            .setMessage(L.t("将删除全部点击步骤，保留循环次数。"))
             .setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("清空并重设"), (d, w) -> {
                 if (!editable()) return;
                 try {
@@ -464,22 +548,24 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
                 } catch (IllegalStateException e) { toast(e.getMessage()); }
             }).show();
     }
-    private void openPanel() {
+    private void openPanel(boolean selection) {
+        if (!editable()) return;
+        if (TapTarget.resolve(this, store.target()) == null) { chooseTarget(); return; }
         if (!store.accepted()) { showConsent(); return; }
         if (draft == null) { toast(L.t("请先重设损坏的配置")); return; }
         TapService service = TapService.alive();
         if (service == null) { permissions(); return; }
         if (!store.runNoticeSeen()) {
-            Ui.dialog(this, L.t("首次运行提醒")).setMessage(Notices.FIRST_RUN)
+            Ui.dialog(this, L.t("首次运行提醒")).setMessage(getString(R.string.run_notice))
                 .setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("了解并打开面板"), (d, w) -> {
-                    try { store.markRunNotice(); service.showPanel(); }
+                    try { store.markRunNotice(); service.showPanel(selection); }
                     catch (IllegalStateException e) { toast(e.getMessage()); }
                 }).show();
-        } else service.showPanel();
+        } else service.showPanel(selection);
     }
     private void permissions() {
         Ui.dialog(this, L.t("开启前请了解权限"))
-            .setMessage(Notices.PERMISSION)
+            .setMessage(getString(R.string.service_description))
             .setNegativeButton(L.t("取消"), null).setPositiveButton(L.t("前往系统设置"), (d, w) -> {
                 try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
                 catch (android.content.ActivityNotFoundException e) { toast(L.t("无法打开设置，请手动进入系统辅助功能")); }
@@ -489,7 +575,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         LinearLayout content = form();
         TextView reading = Ui.heading(this, L.t("请下滑并完整阅读隐私政策，读到末尾后才能同意并进入使用。"));
         reading.setTextColor(Ui.BLUE); content.addView(reading); Ui.gap(content, 16);
-        TextView text = Ui.text(this, Notices.FULL, Ui.INK);
+        TextView text = Ui.text(this, getString(R.string.stable_privacy), Ui.INK);
         text.setTextIsSelectable(true); content.addView(text);
         if (checkbox) {
             CheckBox check = new CheckBox(this); check.setId(android.R.id.checkbox);
@@ -518,18 +604,13 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
             check.setOnCheckedChangeListener((button, checked) -> update.run()); scroll.post(update);
             agree.setOnClickListener(v -> {
                 if (!readToEnd[0] || !check.isChecked()) return;
-                try { store.accept(); dialog.dismiss(); render(); }
+                try { store.accept(); dialog.dismiss(); render(); checkForUpdate(); maybePrompts(); }
                 catch (IllegalStateException e) { toast(e.getMessage()); }
             });
         }); dialog.show();
     }
     private void fullNotice() {
         Ui.dialog(this, L.t("用途、隐私与免责声明")).setView(noticeView(false)).setPositiveButton(L.t("关闭"), null).show();
-    }
-    private void instructions() {
-        Ui.dialog(this, L.t("使用步骤"))
-            .setMessage(Notices.INSTRUCTIONS)
-            .setPositiveButton(L.t("知道了"), null).show();
     }
     private void toast(String message) { Toast.makeText(this, L.t(message), Toast.LENGTH_LONG).show(); }
 }

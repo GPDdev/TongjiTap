@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wt_settings">Settings</string>
+    <string name="wt_reminder">Wi-Fi reminder</string>
+    <string name="wt_timer">Wi-Fi timer</string>
+    <string name="wt_enable">Turn Wi-Fi on</string>
+    <string name="wt_disable">Turn Wi-Fi off</string>
+    <string name="wt_confirm">Tap to change Wi-Fi in the system panel.</string>
+    <string name="wt_on">Wi-Fi is on</string>
+    <string name="wt_off">Wi-Fi is off</string>
+    <string name="wt_switching">Changing Wi-Fi state…</string>
+    <string name="wt_unavailable">System settings unavailable</string>
+    <string name="wt_offline">No network connection</string>
+    <string name="wt_vpn">Connected via VPN</string>
+    <string name="wt_wifi">Internet connected</string>
+    <string name="wt_limited">Internet access unconfirmed</string>
+    <string name="wt_mobile">Using mobile data</string>
+    <string name="wt_other">Using another network</string>
+    <string name="wt_help_notice">When the notification arrives, tap it to change Wi-Fi in the system panel. Battery saving may delay the reminder.</string>
+    <string name="wt_help_direct">Wi-Fi switches once when the timer ends. Battery saving may delay the switch.</string>
+    <string name="wt_delay">Countdown</string>
+    <string name="wt_minutes">%1$d min</string>
+    <string name="wt_minimum">1 min</string>
+    <string name="wt_maximum">2 h</string>
+    <string name="wt_set_notice">Set reminder</string>
+    <string name="wt_start">Start timer</string>
+    <string name="wt_notified">Reminder sent. You can also change Wi-Fi in Settings.</string>
+    <string name="wt_requested">Sent the Wi-Fi request to Android.</string>
+    <string name="wt_blocked">Notifications are off. Allow them in Settings, then set the reminder again.</string>
+    <string name="wt_missed">The timer expired during restart. Please set a new one.</string>
+    <string name="wt_failed">Android could not complete the request. Please try again.</string>
+    <string name="wt_when_on">Turn Wi-Fi on around %1$s</string>
+    <string name="wt_when_off">Turn Wi-Fi off around %1$s</string>
+    <string name="wt_remind_on">Reminder to turn Wi-Fi on around %1$s</string>
+    <string name="wt_remind_off">Reminder to turn Wi-Fi off around %1$s</string>
+    <string name="wt_cancel">Cancel timer</string>
+</resources>
